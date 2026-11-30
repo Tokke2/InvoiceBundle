@@ -6846,7 +6846,16 @@ def register(app: Any) -> None:
 def register_ui(main_window: Any) -> None:
     """Fas 2: monterar Import-vyn i import_tab-fliken."""
     try:
-        from ui.scan_import_view import ScanImportView
+        try:
+            from ui.scan_import_view import ScanImportView
+        except MemoryError:
+            # Beskod 30: minnespress → rensa halvfärdigt modulträd
+            # + full gc + retry (se plugins/import_recovery.py).
+            from plugins.import_recovery import robust_import
+
+            ScanImportView = robust_import(
+                "ui.scan_import_view", retries=2, logger=log
+            ).ScanImportView
 
         view = ScanImportView(
             app=getattr(main_window, "_app", None), parent=main_window

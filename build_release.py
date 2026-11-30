@@ -53,6 +53,7 @@ RELEASE_FILES: tuple[str, ...] = (
     "main.pyw",
     "plugins/advanced_logger.py",
     "plugins/error_collect.py",
+    "plugins/import_recovery.py",
     "plugins/learning_logger.py",
     "plugins/log_archive.py",
     "plugins/pdf_export.py",

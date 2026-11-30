@@ -1812,14 +1812,16 @@ class MainWindow(QMainWindow):
         import importlib
         import importlib.util
 
+        from plugins.import_recovery import robust_import
+
         view_class = None
         last_error = ""
 
-        # Försök 1: normal modulimport
+        # Försök 1: normal modulimport (robust: MemoryError →
+        # rensa halvfärdigt modulträd + full gc + retry — beskod 30)
         for mod_name in module_names:
             try:
-                importlib.invalidate_caches()
-                mod = importlib.import_module(mod_name)
+                mod = robust_import(mod_name)
                 cls = getattr(mod, class_name, None)
                 if cls is not None:
                     view_class = cls
