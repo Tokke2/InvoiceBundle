@@ -38,7 +38,16 @@ detta repo. Vid ny app: byt bara profilen.
 * Updateraren: https-only, storlekstak, atomär nedladdning,
   `verify_release_zip`, zip-skydd, aldrig main.
 * **Lyckad uppdatering → backup tas bort automatiskt.**
-* **Arkiverade loggar rensas efter 7 dagar.**
+* **Automatisk omstart + start efter ALLA uppdateringar:** både den
+  manuella dialogen (tyst omstart) och den dagliga 00:00-uppdateringen
+  startar om appen av sig själva; omstarten sker alltid minimerat och
+  fönsterlöst (``--minimized``, pythonw).
+* **Avancerat dagligt loggsystem:** dagens logg = exakt 3 filer
+  (``logs/app.log`` + ``logs/autostart.log`` + ``logs/felsamling.log``);
+  gårdagens arkiveras till ``logs/archive/`` och rensas efter 7 dagar;
+  ``felsamling.log`` är den samlade felloggen med alla EJ åtgärdade
+  fel — åtgärdade fel rensas automatiskt bort
+  (→ ``felsamling-atgardade.log``).
 
 ## 3. 10-meddelanderegeln — förslag
 

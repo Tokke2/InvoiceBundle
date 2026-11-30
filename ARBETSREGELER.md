@@ -29,6 +29,12 @@ Dessa regler gäller alltid för alla som utvecklar Fakturabunten
 * Uppdaterarens källor i appen (`plugins/updater.py`,
   `.github/workflows/release-integrity.yml`) ska peka på GitHub
   Releases — aldrig på ett direkt utcheck av `main`.
+* Efter varje lyckad uppdatering startar appen om av sig själva
+  (tyst omstart) och startar minimerat — aldrig ett extra klick.
+* Loggkontrakt: dagens logg = 3 filer (app.log, autostart.log,
+  felsamling.log); gårdagens arkiveras och rensas efter 7 dagar;
+  felloggen innehåller alla ej åtgärdade fel och rensar åtgärdade
+  automatiskt.
 * En release byggs alltid från en tagg som pekar på en commit i
   arbetsbranchen (verifieras av release-workflownet), aldrig från
   `main`-spetsen.
