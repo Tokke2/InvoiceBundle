@@ -21,6 +21,10 @@ detta repo. Vid ny app: byt bara profilen.
   som vanliga commits på arbetsbranchen.
 * **EN branch även efter byte av chatt** (hård regel): arbetsbranchen
   är repots **standardbranch** — varje ny chatt fortsätter på den.
+* **Appuppdateringar sker från den, och chatten använder alltid
+  den** (hård regel, besked 31): releasen byggs från
+  standardbranchen (branch → release → app) — aldrig från `main` —
+  och agenten/chatten arbetar alltid mot samma branch.
 * Updaterarens källor (`plugins/updater.py`,
   `.github/workflows/release-integrity.yml`) pekar alltid på GitHub
   Releases (taggar) — aldrig på ett utcheck av `main`.

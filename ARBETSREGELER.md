@@ -13,6 +13,10 @@ Dessa regler gäller alltid för alla som utvecklar Fakturabunten
 * **Gäller även efter byte av chatt** (hård regel, besked 28):
   arbetsbranchen är repots **standardbranch** — varje ny chatt
   fortsätter på den, aldrig mot någon annan branch.
+* **Appuppdateringar sker från den, och chatten använder alltid
+  den** (hård regel, besked 31): releasen byggs från
+  standardbranchen (branch → release → app) — aldrig från `main` —
+  och agenten/chatten arbetar alltid mot samma branch.
 
 ## 2. Jobba aldrig emot `main` — hård regel
 
