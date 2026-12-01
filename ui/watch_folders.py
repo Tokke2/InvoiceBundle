@@ -32,6 +32,7 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
+import shutil
 from collections import OrderedDict
 from datetime import datetime
 from pathlib import Path
@@ -1216,6 +1217,107 @@ class WatchManager(QObject):
         self.changed.emit()
         log.info(
             "SCAN_WATCH: original årsarkiverat %s → %s", source, target
+        )
+        return new_path
+
+    def watched_folder_for_supplier(self, supplier: str) -> Path | None:
+        """(beskod 35) Leverantörens bevakade importmapp, om någon.
+
+        Matchar mappens leverantörsnamn skiftläges-okänsligt; den
+        längsta (specifika) sökvägen vinner vid flera träffar.
+        Returnerar None när leverantören saknar existerande mapp.
+        """
+        name = str(supplier or "").strip().lower()
+        if not name:
+            return None
+        best: Path | None = None
+        for entry in self._config.get("folders", []):
+            if not isinstance(entry, dict):
+                continue
+            sup = str(entry.get("supplier", "") or "").strip().lower()
+            path = str(entry.get("path", "") or "").strip()
+            if sup != name or not path:
+                continue
+            root = Path(path)
+            if not root.is_dir():
+                continue
+            if best is None or len(str(root)) > len(str(best)):
+                best = root
+        return best
+
+    def rescue_file_into_supplier_folder(
+        self, raw_path: str | Path, supplier: str,
+    ) -> str:
+        """(beskod 35) Ligger en registrerad fakturas original fel
+        (utanför leverantörens importmapp) flyttas det dit.
+
+        Flytten är konfliktsäker (" (2)", " (3)" …), sker med
+        watcher-försvaret isatt (ingen om-skanning) och filen
+        markeras i processed-registret (sha256) så bevakningen
+        ALDRIG registrerar den igen. Gamla processed/parkerade
+        sökvägar synkas. Returnerar den nya sökvägen — eller
+        ursprungssökvägen när ingen mapp matchar / flytten
+        misslyckades.
+        """
+        source = Path(str(raw_path or ""))
+        if not source.is_file():
+            return str(source)
+        folder = self.watched_folder_for_supplier(supplier)
+        if folder is None:
+            return str(source)
+        try:
+            under = source.resolve().is_relative_to(folder.resolve())
+        except Exception:
+            under = False
+        if under:
+            return str(source)
+        self._ignoring_watcher = True
+        try:
+            dest = folder / source.name
+            counter = 2
+            while dest.exists():
+                dest = folder / f"{source.stem} ({counter}){source.suffix}"
+                counter += 1
+            shutil.move(str(source), str(dest))
+        except Exception as exc:
+            log.warning(
+                "REGISTER-SORT: kunde inte flytta %s till %s: %s",
+                source, folder, exc,
+            )
+            return str(source)
+        finally:
+            QTimer.singleShot(250, self._clear_ignoring_watcher)
+
+        old_key = _norm_path_key(str(source))
+        new_path = str(dest)
+        try:
+            infos = self._config.get("processed", {})
+            digest = self._file_digest(dest)
+            info = infos.get(digest)
+            if info is None:
+                info = {"supplier": str(supplier or "")}
+                infos[digest] = info
+            info["path"] = new_path
+            info["file"] = dest.name
+            info["result"] = "imported"
+            for i in infos.values():
+                if _norm_path_key(str(i.get("path", ""))) == old_key:
+                    i["path"] = new_path
+                    i["file"] = dest.name
+            for parked in self._config.get("parked", []):
+                if _norm_path_key(str(parked.get("path", ""))) == old_key:
+                    parked["path"] = new_path
+                    parked["file"] = dest.name
+            self._processed_path_keys.add(_norm_path_key(new_path))
+            self._save()
+            self.changed.emit()
+        except Exception as exc:
+            log.warning(
+                "REGISTER-SORT: kunde inte uppdatera registret: %s", exc
+            )
+        log.info(
+            "REGISTER-SORT: felplacerat original flyttat %s → %s",
+            source.name, dest,
         )
         return new_path
 

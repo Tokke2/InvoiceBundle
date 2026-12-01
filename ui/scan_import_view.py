@@ -2040,6 +2040,10 @@ class ScanImportView(QWidget):
             self._mark_ready_and_move_selected
         )
         self._init_watch()
+        # (beskod 35) registersortering: felplacerade original till
+        # leverantörens importmapp + betalda ur JSON-filerna
+        # årssorterade — körs strax efter att vyn startat.
+        QTimer.singleShot(2500, self._rescue_and_sort_originals)
         self._log_status()
 
     # ══════════════════════════════════════════════════════════════════
@@ -4899,6 +4903,91 @@ class ScanImportView(QWidget):
                 pass
         except Exception as exc:
             log.warning("open import folder: %s", exc)
+
+    def _rescue_and_sort_originals(self) -> None:
+        """(beskod 35) Registersortering utifrån JSON-filerna.
+
+        A) Ligger en registrerad fakturas original fel (utanför
+           leverantörens importmapp) flyttas det dit — när en
+           bevakad mapp finns för leverantören.
+        B) Poster som ligger som Betalda/Arkiverade i JSON-filerna
+           får originalen årssorterade (Arkiv/<fakturadatumets
+           år>/ bredvid filen, beskod 24) — samma flöde som vid
+           Betald-markering.
+        Varje post hanteras separat: fel stoppar aldrig (loggas),
+        redan-rätt filer röras aldrig.
+        """
+        app = getattr(self, "_app", None)
+        watch = getattr(self, "_watch", None)
+        if app is None or watch is None:
+            return
+        moved = year_sorted = errors = 0
+        engines = (
+            (getattr(app, "invoices", None), False),
+            (getattr(app, "_archive", None), True),
+        )
+        for engine, archived in engines:
+            if engine is None:
+                continue
+            try:
+                records = engine.all()
+            except Exception as exc:
+                log.warning(
+                    "REGISTER-SORT: kunde inte läsa %s: %s",
+                    type(engine).__name__, exc,
+                )
+                continue
+            for rec in records:
+                rid = str(rec.get("id", "") or "").strip()
+                att = str(rec.get("attachment", "") or "").strip()
+                if not rid or not att:
+                    continue
+                try:
+                    src = Path(att)
+                    if not src.is_file():
+                        continue
+                    supplier = str(rec.get("supplier", "") or "").strip()
+                    folder = watch.watched_folder_for_supplier(supplier)
+                    if folder is not None:
+                        try:
+                            under = src.resolve().is_relative_to(
+                                folder.resolve()
+                            )
+                        except Exception:
+                            under = False
+                        if not under:
+                            new_path = (
+                                watch.rescue_file_into_supplier_folder(
+                                    src, supplier
+                                )
+                            )
+                            if new_path and Path(new_path) != src:
+                                if app.relocate_invoice_attachment(
+                                    rid, new_path
+                                ):
+                                    rec["attachment"] = new_path
+                                    moved += 1
+                    status = str(rec.get("status", "") or "").strip()
+                    if status in ("Betald", "Arkiverad"):
+                        before = str(rec.get("attachment", "") or "")
+                        app._sort_paid_original(
+                            rid, rec, archived=archived
+                        )
+                        fresh = engine.get(rid) or {}
+                        if str(fresh.get("attachment", "") or "") != before:
+                            year_sorted += 1
+                except Exception as exc:
+                    errors += 1
+                    log.debug(
+                        "REGISTER-SORT: hoppar över %s (%s): %s",
+                        rid, att, exc,
+                    )
+        if moved or year_sorted or errors:
+            log.info(
+                "REGISTER-SORT: %d original flyttade till importmapp, "
+                "%d betalda årssorterade, %d fel",
+                moved, year_sorted, errors,
+            )
 
     def _ensure_verified_template_from_row(
         self, row: dict, supplier: str,
