@@ -9527,6 +9527,65 @@ class ScanImportView(QWidget):
                             "%s: %s", original_attachment, archive_exc,
                         )
 
+                    # (beskod 41) Direkt årsmapp även UTANFÖR bevakade
+                    # mappar: om bevakar-arkiveringen inte flyttade
+                    # (filen utanför alla bevakade mappar, eller året
+                    # saknades) flytta nu bredvid filen — <mapp>/<år>/.
+                    if not archived_attachment or (
+                        archived_attachment == original_attachment
+                    ):
+                        try:
+                            if not archive_date and not silent:
+                                fb_path = Path(original_attachment)
+                                try:
+                                    fb_default = (
+                                        datetime.datetime.fromtimestamp(
+                                            fb_path.stat().st_mtime
+                                        ).year
+                                    )
+                                except (
+                                    OSError, OverflowError, ValueError
+                                ):
+                                    fb_default = datetime.date.today().year
+                                fb_year, fb_ok = QInputDialog.getInt(
+                                    self,
+                                    tr("watch.archive_year_title"),
+                                    tr("watch.archive_year_prompt"),
+                                    fb_default,
+                                    1900,
+                                    9999,
+                                    1,
+                                )
+                                if fb_ok and 1900 <= int(fb_year) <= 9999:
+                                    archive_date = (
+                                        f"{int(fb_year):04d}-01-01"
+                                    )
+                            try:
+                                from ui.duplicate_archive import (
+                                    move_registered_original_into_year_folder as _year_fn,
+                                )
+                            except ImportError:
+                                from duplicate_archive import (
+                                    move_registered_original_into_year_folder as _year_fn,
+                                )
+                            if archive_date:
+                                moved_direct = str(
+                                    _year_fn(
+                                        original_attachment, archive_date
+                                    )
+                                    or ""
+                                )
+                                if moved_direct and (
+                                    moved_direct != original_attachment
+                                ):
+                                    archived_attachment = moved_direct
+                        except Exception as year_exc:
+                            log.warning(
+                                "SCAN_CREATE: direkt årsmapp misslyckades "
+                                "för %s: %s",
+                                original_attachment, year_exc,
+                            )
+
                     if archived_attachment and (
                         archived_attachment != original_attachment
                     ):

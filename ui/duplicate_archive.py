@@ -136,6 +136,51 @@ def sort_paid_original_into_year_folder(
         return ""
 
 
+def move_registered_original_into_year_folder(
+    path: Path | str, invoice_date: str = "",
+) -> str:
+    """(beskod 41) Nyimporterad fakturas original → ``<mapp>/<år>/``.
+
+    Samma platskonvention som bevakade mappar (beskod 34): års-mappen
+    direkt bredvid filen — även när filen INTE ligger i en bevakad
+    mapp. Ligger filen redan i sin årsmapp görs ingen flytt; ligger
+    den i FEL årsmapp (<mapp>/<fel år>/) lyfts den till rätt
+    (<mapp>/<rätt år>/) — aldrig nästlade årsmappar. Året =
+    fakturadatumets år (fallback: filens ändringstid). Utan något
+    år alls görs inget. Namnkrockar löses med " (2)", " (3)" …
+    Returnerar den nya vägen, eller "" när inget flyttades.
+    """
+    src = Path(path)
+    if not src.is_file():
+        return str(src)
+    year = paid_archive_year(invoice_date, src)
+    if not year.isdigit() or not 1900 <= int(year) <= 9999:
+        return ""
+    try:
+        if src.parent.name.isdigit() and len(src.parent.name) == 4:
+            if src.parent.name == year:
+                return str(src)  # redan i rätt årsmapp — aldrig om
+            base = src.parent.parent  # fel årsmapp → lyft till rätt
+        else:
+            base = src.parent
+        dest_dir = base / year
+        dest_dir.mkdir(parents=True, exist_ok=True)
+        dest = dest_dir / src.name
+        counter = 2
+        while dest.exists():
+            dest = dest_dir / f"{src.stem} ({counter}){src.suffix}"
+            counter += 1
+        shutil.move(str(src), str(dest))
+        logger.info(
+            "Nyimporterad fakturas original årssorterat: %s -> %s",
+            src.name, dest,
+        )
+        return str(dest)
+    except Exception as exc:
+        logger.warning("Kunde inte årssortera %s: %s", src, exc)
+        return ""
+
+
 def _inside_duplicate_folder(src: Path) -> bool:
     """Sant när filen redan ligger under en dubbletter/-mapp."""
     return any(
