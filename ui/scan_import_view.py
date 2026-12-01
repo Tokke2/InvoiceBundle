@@ -8502,6 +8502,14 @@ class ScanImportView(QWidget):
             tr("scan.open_original"), self._open_original_row
         )
         bind_icon(act_orig, "folder", size=14)
+        act_fold = menu.addAction(
+            tr("scan.open_row_folder"), self._open_folder_row
+        )
+        bind_icon(act_fold, "folder", size=14)
+        act_reveal = menu.addAction(
+            tr("scan.reveal_row_file"), self._reveal_row_file
+        )
+        bind_icon(act_reveal, "search", size=14)
         act_print = menu.addAction(tr("scan.print"), self._print_row)
         bind_icon(act_print, "invoices", size=14)
         act_match = menu.addAction(
@@ -8670,6 +8678,72 @@ class ScanImportView(QWidget):
             return True
         finally:
             self._in_create_invoices = prev_in_create
+
+    def _reveal_path(self, path: str) -> None:
+        """Öppnar filens mapp med FILEN MARKERAD (beskod 36).
+
+        Windows: explorer /select, · macOS: open -R · övriga:
+        mappen öppnas (markering saknar standard väga).
+        """
+        import subprocess
+        import sys
+
+        p = Path(path)
+        try:
+            if sys.platform.startswith("win") and p.is_file():
+                subprocess.Popen(["explorer", "/select,", str(p)])
+                return
+            if sys.platform == "darwin" and p.exists():
+                subprocess.Popen(["open", "-R", str(p)])
+                return
+            from PySide6.QtGui import QDesktopServices, QUrl
+
+            target = p.parent if p.is_file() else p
+            QDesktopServices.openUrl(QUrl.fromLocalFile(str(target)))
+        except Exception as exc:
+            log.warning("reveal path %s: %s", path, exc)
+
+    def _row_path_or_status(self) -> tuple[str, bool]:
+        """Vald rads originalfil (eller tom sträng + status satt)."""
+        idxs = self._selected_rows()
+        if not idxs:
+            self._lbl_status.setText(tr("scan.select_row"))
+            return "", False
+        row = self._rows[idxs[0]]
+        path = str(row.get("_path", "") or "").strip()
+        name = str(row.get("file", "") or "") or Path(path).name
+        if not path or not Path(path).exists():
+            self._lbl_status.setText(
+                tr("scan.open_missing", file=name)
+            )
+            return "", False
+        return path, True
+
+    def _open_folder_row(self) -> None:
+        """(beskod 36) Öppnar vald importfakturas MAPP i filhanteraren."""
+        path, ok = self._row_path_or_status()
+        if not ok:
+            return
+        try:
+            from PySide6.QtGui import QDesktopServices, QUrl
+
+            folder = Path(path).parent
+            QDesktopServices.openUrl(QUrl.fromLocalFile(str(folder)))
+            self._lbl_status.setText(
+                tr("scan.import_folder_opened", path=str(folder))
+            )
+        except Exception as exc:
+            log.warning("open folder %s: %s", path, exc)
+
+    def _reveal_row_file(self) -> None:
+        """(beskod 36) Markera filen i mappen (Explorer-välj)."""
+        path, ok = self._row_path_or_status()
+        if not ok:
+            return
+        self._reveal_path(path)
+        self._lbl_status.setText(
+            tr("scan.reveal_done", file=Path(path).name)
+        )
 
     def _open_original_row(self) -> None:
         """Öppnar markerad rads originalfaktura i systemets visare.
