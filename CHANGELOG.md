@@ -3,6 +3,10 @@
 ## Ej släppt / Unreleased
 
 ### Svenska
+- **Beskod 38 (status, ingen kodändring)**: skärmdokumentation — appen körs med alla senaste flöden synliga i Fakturor (filter Pilkington, "Markerade: 1 st · 3 904,00 SEK"-räknaren per beskod 26, exportmarkering med tak 10 + "Bifoga alla sidor"-val per beskod 19, kreditfaktura med negativt belopp, att-betala-bar med 13 obetalda). Ingen ny funktionalitet beställd i detta besked.
+
+- **Message 38 (status, no code change)**: screenshot documentation — the app runs with all recent flows visible in Invoices (Pilkington filter, the "Markerade: 1 st · 3 904,00 SEK" counter per message 26, export marking with the cap of 10 + "Bifoga alla sidor" choice per message 19, a credit invoice with negative amount, the to-pay bar showing 13 unpaid). No new functionality ordered in this message.
+
 - **Besked 37 (beslut, ingen kodändring): flytt vid match bekräftad** — användaren bekräftade designen "så fort dom är matchade flyttas dom" (beskod 32/34). Årsmappar skapas on-demand först när filen bearbetats (match/spara/Betald); parkerade rader flyttas aldrig förrän de granskas/matchas; ingen bulk-organisering av oregistrerade gamla filer beställd. Senaste release (byggd på 40d7d39) innehåller hela flödet.
 
 - **Högerklick på importfaktura: Öppna mapp + Markera filen (beskod 36)**: två nya val i Import-vyns befintliga högerklicksmeny (bredvid "Öppna original"): **📂 Öppna mapp** öppnar radens originalmapp i filhanteraren; **🎯 Markera filen i mappen** öppnar mappen med filen förvald — Windows `explorer /select,`, macOS `open -R`, övriga mappen. Saknad rad/fil → tydlig status (befintliga nycklar `scan.select_row`/`scan.open_missing`); nya i18n-nycklar (sv/en) + `scan.reveal_done`-status.
