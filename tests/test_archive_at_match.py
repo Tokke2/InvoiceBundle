@@ -130,7 +130,8 @@ def test_open_import_folder_button_and_handler():
     assert "self._open_import_folder" in t
     assert 'bind_icon(self._btn_open_import_folder, "folder", size=14)' in t
     assert "def _open_import_folder(self) -> None:" in t
-    assert "QDesktopServices.openUrl(QUrl.fromLocalFile(target))" in t
+    assert "QDesktopServices.openUrl(" in t
+    assert "scan.import_folder_opened" in t
     assert "scan.import_folder_opened" in t
     assert "scan.no_import_folder" in t
     i18n = _src(PROJECT_DIR / "ui" / "i18n.py")

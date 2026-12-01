@@ -4858,16 +4858,21 @@ class ScanImportView(QWidget):
             return False
 
     def _open_import_folder(self) -> None:
-        """(beskod 33) Öppnar importmappen i filhanteraren.
+        """(beskod 33/40) Öppnar importmappen i filhanteraren.
 
-        Vald rads originalmapp vinner (där ligger redan arkiverade
-        original i Arkiv/<åår>/), annars första bevakade mappen;
-        ingen konfigurerad → tydlig status, aldrig tyst.
+        Vald rads originalmapp vinner, annars första bevakad mapp
+        SOM FINNS. Bevakade sökvägar som inte längre existerar
+        (t.ex. bytt enhetsbokstav) listas i en SYNLIG dialog —
+        aldrig en tyst statusrad. openUrl-fail faller tillbaka
+        till explorer på Windows; fortfarande fel → varning.
         """
         try:
+            import sys
+
             from PySide6.QtGui import QDesktopServices, QUrl
 
             target = ""
+            missing: list[str] = []
             try:
                 cur = self._tbl.currentRow()
                 if 0 <= cur < len(self._rows):
@@ -4881,26 +4886,66 @@ class ScanImportView(QWidget):
             if not target:
                 watch = getattr(self, "_watch", None)
                 for entry in (getattr(watch, "folders", None) or []):
-                    p = (
-                        entry.get("path", "") or ""
-                        if isinstance(entry, dict) else ""
-                    )
-                    p = str(p).strip()
-                    if p and Path(p).is_dir():
+                    if not isinstance(entry, dict):
+                        continue
+                    p = str(entry.get("path", "") or "").strip()
+                    if not p:
+                        continue
+                    if Path(p).is_dir():
                         target = p
                         break
+                    missing.append(p)
             if not target:
-                msg = tr("scan.no_import_folder")
+                # SYNLIG dialog — knappen får aldrig kännas död.
+                if missing:
+                    QMessageBox.information(
+                        self,
+                        tr("scan.no_import_folder"),
+                        tr(
+                            "scan.import_folder_missing",
+                            paths="\n".join(
+                                f"• {m}" for m in missing[:5]
+                            ),
+                        ),
+                    )
+                else:
+                    QMessageBox.information(
+                        self,
+                        tr("scan.no_import_folder"),
+                        tr("scan.import_folder_none_hint"),
+                    )
+                return
+            ok = QDesktopServices.openUrl(
+                QUrl.fromLocalFile(str(Path(target)))
+            )
+            if not ok and sys.platform.startswith("win"):
+                try:
+                    import subprocess
+
+                    subprocess.Popen(["explorer", str(Path(target))])
+                    ok = True
+                except Exception as exc:
+                    log.warning(
+                        "explorer-fallback %s: %s", target, exc
+                    )
+            if ok:
+                msg = tr("scan.import_folder_opened", path=str(target))
+                try:
+                    self._lbl_status.setText(msg)
+                    host = self.window()
+                    if host is not self and hasattr(host, "set_status"):
+                        host.set_status(msg, 6000)
+                except Exception:
+                    pass
             else:
-                QDesktopServices.openUrl(QUrl.fromLocalFile(target))
-                msg = tr("scan.import_folder_opened", path=target)
-            try:
-                self._lbl_status.setText(msg)
-                host = self.window()
-                if host is not self and hasattr(host, "set_status"):
-                    host.set_status(msg, 6000)
-            except Exception:
-                pass
+                QMessageBox.warning(
+                    self,
+                    tr("scan.no_import_folder"),
+                    tr(
+                        "scan.import_folder_open_failed",
+                        path=str(target),
+                    ),
+                )
         except Exception as exc:
             log.warning("open import folder: %s", exc)
 

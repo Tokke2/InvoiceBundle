@@ -3,6 +3,10 @@
 ## Ej släppt / Unreleased
 
 ### Svenska
+- **Öppna-importmapp-knappen fixad (beskod 40)**: knappen kändes död när den bevakade sökvägen inte längre fanns (t.ex. bytt enhetsbokstav `Z:` → `E:`) — enda feedbacken var en statusrad. Nu: **synlig dialog** som listar bevakade sökvägar som saknas ("Uppdatera Bevakade mappar — rätt enhetsbokstav/mapp") eller tipset att lägga till mapp; `openUrl`-misslyckande → explorer-fallback på Windows; fortfarande fel → varningsdialog. 4 nya i18n-nycklar + 4 nya tester (`tests/test_open_import_folder_robust.py`).
+
+- **Open-import-folder button fixed (message 40)**: the button felt dead when the watched path no longer exists (e.g. changed drive letter `Z:` → `E:`) — the only feedback was a status line. Now: a **visible dialog** listing missing watched paths ("Update Watched folders — correct drive/folder") or the add-a-folder hint; failed `openUrl` → explorer fallback on Windows; still failing → a warning dialog. 4 new i18n keys + 4 new tests (`tests/test_open_import_folder_robust.py`).
+
 - **Markera + tryck plus: valda rader i exporten (beskod 39)**: kryssrutan per rad finns sedan beskod 26 — NYTT är **＋ Markera valda** (eller tangenten **+**): rader du valt i tabellen (radmarkering) kryssas in för export direkt, med samma 10-tak och tydlig status vid överflöd (**－ Avmarkera valda** / tangenten **-** avkryssar). Knapparna ligger i exportpanelen bredvid "Markera visade/Avmarkera"; kortkommandon i vykontext; 6 nya i18n-nycklar (sv/en). 7 nya tester (`tests/test_export_plus_selection.py`).
 
 - **Beskod 38 (status, ingen kodändring)**: skärmdokumentation — appen körs med alla senaste flöden synliga i Fakturor (filter Pilkington, "Markerade: 1 st · 3 904,00 SEK"-räknaren per beskod 26, exportmarkering med tak 10 + "Bifoga alla sidor"-val per beskod 19, kreditfaktura med negativt belopp, att-betala-bar med 13 obetalda). Ingen ny funktionalitet beställd i detta besked.
