@@ -3,6 +3,10 @@
 ## Ej släppt / Unreleased
 
 ### Svenska
+- **Markera + tryck plus: valda rader i exporten (beskod 39)**: kryssrutan per rad finns sedan beskod 26 — NYTT är **＋ Markera valda** (eller tangenten **+**): rader du valt i tabellen (radmarkering) kryssas in för export direkt, med samma 10-tak och tydlig status vid överflöd (**－ Avmarkera valda** / tangenten **-** avkryssar). Knapparna ligger i exportpanelen bredvid "Markera visade/Avmarkera"; kortkommandon i vykontext; 6 nya i18n-nycklar (sv/en). 7 nya tester (`tests/test_export_plus_selection.py`).
+
+- **Mark + press plus: selected rows into the export (message 39)**: the per-row checkbox has existed since message 26 — NEW is **＋ Mark selected** (or the **+** key): rows you selected in the table (row selection) are checked for export directly, with the same cap of 10 and clear status on overflow (**－ Unmark selected** / the **-** key unchecks them). The buttons sit in the export panel next to "Mark shown/Clear marked"; shortcuts in view context; 6 new i18n keys (sv/en). 7 new tests (`tests/test_export_plus_selection.py`).
+
 - **Beskod 38 (status, ingen kodändring)**: skärmdokumentation — appen körs med alla senaste flöden synliga i Fakturor (filter Pilkington, "Markerade: 1 st · 3 904,00 SEK"-räknaren per beskod 26, exportmarkering med tak 10 + "Bifoga alla sidor"-val per beskod 19, kreditfaktura med negativt belopp, att-betala-bar med 13 obetalda). Ingen ny funktionalitet beställd i detta besked.
 
 - **Message 38 (status, no code change)**: screenshot documentation — the app runs with all recent flows visible in Invoices (Pilkington filter, the "Markerade: 1 st · 3 904,00 SEK" counter per message 26, export marking with the cap of 10 + "Bifoga alla sidor" choice per message 19, a credit invoice with negative amount, the to-pay bar showing 13 unpaid). No new functionality ordered in this message.

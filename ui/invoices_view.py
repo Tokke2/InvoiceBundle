@@ -451,8 +451,18 @@ class InvoicesView(QWidget):
         self._sc_add = QShortcut(QKeySequence("Ctrl+N"), self)
         self._sc_edit = QShortcut(QKeySequence("Ctrl+E"), self)
         self._sc_export = QShortcut(QKeySequence("Ctrl+Shift+E"), self)
+        # (beskod 39) markera + tryck plus: valda rader i exporten
+        self._sc_mark_plus = QShortcut(QKeySequence("+"), self)
+        self._sc_mark_plus.activated.connect(
+            self._mark_selected_for_export
+        )
+        self._sc_unmark_minus = QShortcut(QKeySequence("-"), self)
+        self._sc_unmark_minus.activated.connect(
+            self._unmark_selected_for_export
+        )
         for shortcut in (
             self._sc_find, self._sc_add, self._sc_edit, self._sc_export,
+            self._sc_mark_plus, self._sc_unmark_minus,
         ):
             shortcut.setContext(
                 Qt.ShortcutContext.WidgetWithChildrenShortcut
@@ -910,8 +920,30 @@ class InvoicesView(QWidget):
         )
         self._btn_clear_marked.setEnabled(False)
 
+        self._btn_mark_plus = make_btn(
+            tr("invoices.mark_plus"),
+            tr("invoices.mark_plus_tip"),
+        )
+        self._btn_mark_plus.setMinimumWidth(0)
+        bind_icon(self._btn_mark_plus, "add", size=13)
+        self._btn_mark_plus.clicked.connect(
+            self._mark_selected_for_export
+        )
+
+        self._btn_unmark_minus = make_btn(
+            tr("invoices.unmark_minus"),
+            tr("invoices.unmark_minus_tip"),
+        )
+        self._btn_unmark_minus.setMinimumWidth(0)
+        bind_icon(self._btn_unmark_minus, "delete", size=13)
+        self._btn_unmark_minus.clicked.connect(
+            self._unmark_selected_for_export
+        )
+
         row_mark_btns = QHBoxLayout()
         row_mark_btns.setSpacing(4)
+        row_mark_btns.addWidget(self._btn_mark_plus, stretch=1)
+        row_mark_btns.addWidget(self._btn_unmark_minus, stretch=1)
         row_mark_btns.addWidget(self._btn_mark_shown, stretch=1)
         row_mark_btns.addWidget(self._btn_clear_marked, stretch=1)
         export_layout.addLayout(row_mark_btns)
@@ -1373,6 +1405,40 @@ class InvoicesView(QWidget):
     def _clear_export_selection(self) -> None:
         """Rensar exportmarkeringen helt."""
         self._marked_export_ids = set()
+        self._apply_table_selection()
+
+    def _mark_selected_for_export(self) -> None:
+        """(beskod 39) Valda rader (markera + plus) kryssas för export.
+
+        Samma tak som kryssrutorna (högst 10, EXPORT_MARK_LIMIT) —
+        överflödet sägs tydligt i statusraden; aldrig tyst.
+        """
+        ids = self._selected_ids()
+        if not ids:
+            self._status(tr("invoices.mark_plus_select_one"))
+            return
+        room = max(0, EXPORT_MARK_LIMIT - len(self._marked_export_ids))
+        picked = ids[:room]
+        self._marked_export_ids |= set(picked)
+        if len(ids) > len(picked):
+            self._status(tr(
+                "invoices.export_mark_limit", n=EXPORT_MARK_LIMIT,
+            ))
+        else:
+            self._status(tr("invoices.mark_plus_done", n=len(picked)))
+        self._apply_table_selection()
+
+    def _unmark_selected_for_export(self) -> None:
+        """(beskod 39) Valda rader avkryssas ur exporten (minus)."""
+        ids = self._selected_ids()
+        if not ids:
+            self._status(tr("invoices.mark_plus_select_one"))
+            return
+        removed = len(self._marked_export_ids & set(ids))
+        self._marked_export_ids -= set(ids)
+        self._status(tr(
+            "invoices.unmark_minus_done", n=removed,
+        ))
         self._apply_table_selection()
 
     def _include_originals(self) -> bool:
@@ -2313,6 +2379,14 @@ class InvoicesView(QWidget):
         if hasattr(self, "_btn_export_selected"):
             self._btn_export_selected.setText(
                 tr("invoices.export_selected")
+            )
+        if hasattr(self, "_btn_mark_plus"):
+            self._btn_mark_plus.setText(tr("invoices.mark_plus"))
+            self._btn_mark_plus.setToolTip(tr("invoices.mark_plus_tip"))
+        if hasattr(self, "_btn_unmark_minus"):
+            self._btn_unmark_minus.setText(tr("invoices.unmark_minus"))
+            self._btn_unmark_minus.setToolTip(
+                tr("invoices.unmark_minus_tip")
             )
         if hasattr(self, "_btn_mark_shown"):
             self._btn_mark_shown.setText(tr("invoices.mark_shown"))
