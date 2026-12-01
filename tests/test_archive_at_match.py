@@ -29,6 +29,7 @@ def _src(path: Path) -> str:
 def test_view_has_archive_at_match_method():
     t = _src(VIEW)
     assert "def _archive_matched_row_original_now(self, row: dict) -> bool:" in t
+    assert "MATCH-ARKIV: originalet årssorterat vid matchning" in t
     assert "getattr(watch, \"archive_processed_file\", None)" in t
     assert "MATCH-ARKIV: originalet årssorterat vid matchning" in t
     # Registret följer med: radens sökväg uppdateras efter flytten
@@ -71,6 +72,78 @@ def test_paid_flow_hooks_are_untouched():
     assert "def _sort_paid_original(" in t
 
 
+def test_match_hook_targets_import_folder_arkiv_subfolder():
+    """beskod 33: match-arkivet lagger i <importmapp>/Arkiv/<aar>/"""
+    t = _src(VIEW)
+    assert 'archive_subfolder="Arkiv"' in t
+    assert "<importmapp>/Arkiv/<" in t
+    w = _src(WATCH)
+    assert 'archive_subfolder: str = "Arkiv"' in w
+    assert 'matching_root / sub / f"{year:04d}"' in w
+    # docknaren (idempotens) jamfor mot exakt Arkiv/<aar>
+    assert (
+        "if source.parent.resolve() == archive_dir.resolve():"
+        in w
+    )
+
+
+def test_paid_sort_never_nests_arkiv_folders(tmp_path):
+    """beskod 33: Betald-markering av fil som redan ligger i
+    Arkiv/<aar>/ skapar ALDRIG Arkiv/<aar>/Arkiv/<aar>/."""
+    import sys
+
+    sys.path.insert(0, str(PROJECT_DIR))
+    from ui.duplicate_archive import (
+        sort_paid_original_into_year_folder,
+    )
+
+    root = tmp_path / "importmappen"
+    root.mkdir()
+    # 1) vanlig fil: flyttas till Arkiv/<aar>
+    f = root / "faktura.pdf"
+    f.write_bytes(b"%PDF")
+    out = sort_paid_original_into_year_folder(f, "2023-06-16")
+    assert out and Path(out).is_file()
+    assert Path(out) == root / "Arkiv" / "2023" / "faktura.pdf"
+    # 2) fil som redan ligger under Arkiv/: oforandrad
+    again = sort_paid_original_into_year_folder(out, "2023-06-16")
+    assert again == str(out)
+    assert not (root / "Arkiv" / "2023" / "Arkiv").exists()
+    # 3) utan giltigt datum: fallback till filens mtime-ar (beskod 24)
+    g = root / "gammal.pdf"
+    g.write_bytes(b"%PDF")
+    out3 = sort_paid_original_into_year_folder(g, "")
+    assert out3 and Path(out3).is_file()
+    assert Path(out3).parent.parent.name.lower() == "arkiv"
+    assert not (root / "Arkiv" / "Arkiv").exists()
+
+
+def test_open_import_folder_button_and_handler():
+    """beskod 33: knapp 'Oppna importmapp' i Bevakade mappar-panelen
+    + hanterare med vald-rads-mapp-forst + i18n nycklar (sv/en)."""
+    t = _src(VIEW)
+    assert "self._btn_open_import_folder = QPushButton(" in t
+    assert 'tr("scan.open_import_folder")' in t
+    assert "self._btn_open_import_folder.clicked.connect(" in t
+    assert "self._open_import_folder" in t
+    assert 'bind_icon(self._btn_open_import_folder, "folder", size=14)' in t
+    assert "def _open_import_folder(self) -> None:" in t
+    assert "QDesktopServices.openUrl(QUrl.fromLocalFile(target))" in t
+    assert "scan.import_folder_opened" in t
+    assert "scan.no_import_folder" in t
+    i18n = _src(PROJECT_DIR / "ui" / "i18n.py")
+    assert '"scan.open_import_folder":' in i18n
+    assert "Öppna importmapp" in i18n
+    assert "Open import folder" in i18n
+    assert '"scan.import_folder_opened":' in i18n
+    assert '"scan.no_import_folder":' in i18n
+    assert "Ingen importmapp konfigurerad" in i18n
+
+
 def test_changed_files_still_compile():
-    for path in (VIEW, WATCH, APP):
+    for path in (
+        VIEW, WATCH, APP,
+        PROJECT_DIR / "ui" / "i18n.py",
+        PROJECT_DIR / "ui" / "duplicate_archive.py",
+    ):
         compile(_src(path), str(path), "exec")

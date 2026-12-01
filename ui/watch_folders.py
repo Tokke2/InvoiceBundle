@@ -1130,11 +1130,15 @@ class WatchManager(QObject):
 
     def archive_processed_file(
         self, raw_path: str | Path, invoice_date: str = "",
+        archive_subfolder: str = "Arkiv",
     ) -> str:
         """Move a successfully imported watched file into its invoice-year folder.
 
-        The archive is ``<watched folder>/<YYYY>/``. Call only after a
-        successful registration; incomplete/uncertain rows remain at their
+        The archive is ``<watched folder>[/<archive_subfolder>]/<YYYY>/``.
+        Default subfolder is ``Arkiv`` (beskod 33): samma konvention som
+        betaldaoriginalen (beskod 24) och mappen skannas aldrig av
+        bevakningen. Call after a successful registration or a confirmed
+        match (beskod 32); incomplete/uncertain rows remain at their
         source path for review.
         """
         source = Path(str(raw_path or ""))
@@ -1173,7 +1177,13 @@ class WatchManager(QObject):
             )
             return str(source)
 
-        archive_dir = matching_root / f"{year:04d}"
+        sub = str(archive_subfolder or "").strip().strip("/\\")
+        if sub in ("", ".", ".."):
+            sub = ""
+        archive_dir = (
+            matching_root / sub / f"{year:04d}"
+            if sub else matching_root / f"{year:04d}"
+        )
         self._ignoring_watcher = True
         try:
             if source.parent.resolve() == archive_dir.resolve():

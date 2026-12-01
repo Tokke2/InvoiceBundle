@@ -98,13 +98,22 @@ def sort_paid_original_into_year_folder(
 ) -> str:
     """Flyttar en betald fakturas original till ``Arkiv/<år>/``.
 
-    Året = fakturadatumets år (fallback: filens ändringstid).
+    Ligger filen redan under en Arkiv/-mapp görs ingen ny flytt
+    (beskod 33: aldrig nästlade årsmappar). Året = fakturadatumets
+    år (fallback: filens ändringstid).
     Namnkrockar löses med `` (2)``, `` (3)`` … Returnerar den nya
     vägen, eller "" om flytten misslyckades (filen stannar kvar).
     """
     src = Path(path)
     if not src.is_file():
         return ""
+    if any(
+        part.lower() == PAID_ARCHIVE_FOLDER_NAME.lower()
+        for part in src.parts[:-1]
+    ):
+        # Redan under Arkiv/ (beskod 33): flytta ALDRIG till
+        # Arkiv/<år>/Arkiv/<år>/ — filen lämnas oförändrad.
+        return str(src)
     year = paid_archive_year(invoice_date, src)
     if not year.isdigit() or not 1900 <= int(year) <= 9999:
         return ""

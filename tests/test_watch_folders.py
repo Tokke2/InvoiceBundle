@@ -654,7 +654,7 @@ def test_scan_import_prompts_fallback_after_successful_registration(
             events.append("archive")
             if not invoice_date:
                 return str(path)
-            target = folder / invoice_date[:4] / Path(path).name
+            target = folder / "Arkiv" / invoice_date[:4] / Path(path).name
             target.parent.mkdir(parents=True, exist_ok=True)
             os.replace(str(path), str(target))
             return str(target)
@@ -684,7 +684,7 @@ def test_scan_import_prompts_fallback_after_successful_registration(
         assert events[start:] == ["register", "prompt", "archive", "update"]
         assert app.record["date"] == ""
         assert app.record["attachment"] == str(
-            folder / "2024" / source.name
+            folder / "Arkiv" / "2024" / source.name
         )
         assert not source.exists()
         assert Path(app.record["attachment"]).is_file()
@@ -744,7 +744,7 @@ def test_watch_original_moves_to_invoice_year_on_import(tmp_path):
     mgr.invoice_ready.connect(lambda row, path: ready.append((row, path)))
     _persist_and_archive_emitted(mgr)
     src = folder / "f2023.pdf"
-    archived = folder / "2023" / src.name
+    archived = folder / "Arkiv" / "2023" / src.name
     src.write_bytes(b"%PDF-2023")
     mgr.scan_all()
     assert len(ready) == 1
@@ -799,7 +799,7 @@ def test_watch_backlog_exact_registered_original_is_year_sorted(tmp_path):
     # lägg den nu och skanna igen.
     src.write_bytes(b"%PDF-old")
     mgr.scan_all()
-    archived = folder / "2023" / src.name
+    archived = folder / "Arkiv" / "2023" / src.name
     assert not src.exists()
     assert archived.is_file()
     assert inv["attachment"] == str(archived)
@@ -834,7 +834,7 @@ def test_watch_backlog_missing_invoice_date_prompts_for_archive_year(
 
     mgr.scan_all()
 
-    archived = folder / "2024" / src.name
+    archived = folder / "Arkiv" / "2024" / src.name
     assert len(prompts) == 1
     assert not src.exists()
     assert archived.is_file()
@@ -856,7 +856,7 @@ def test_watch_backlog_separator_variant_year_sorted(tmp_path):
     mgr, folder = _year_manager(tmp_path, app)
     src.write_bytes(b"%PDF-old")
     mgr.scan_all()
-    archived = folder / "2023" / src.name
+    archived = folder / "Arkiv" / "2023" / src.name
     assert not src.exists()
     assert archived.is_file()
     assert inv["attachment"] == str(archived)
@@ -878,10 +878,10 @@ def test_watch_recursive_scan_and_arkiv_skipped(tmp_path):
     (arkiv / "betald.pdf").write_bytes(b"%PDF-arkiv")
     mgr.scan_all()
     assert len(ready) == 1
-    # Redan rätt årsmapp: registreringen behåller samma sökväg.
+    # Gammal bar-årsplats migreras till Arkiv/<år> vid registrering (beskod 33).
     assert ready[0][1] == str(folder / "2023" / "direkt.pdf")
     assert app._invoices[0]["attachment"] == str(
-        folder / "2023" / "direkt.pdf"
+        folder / "Arkiv" / "2023" / "direkt.pdf"
     )
     mgr.scan_all()
     assert len(ready) == 1

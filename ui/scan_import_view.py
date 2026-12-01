@@ -2126,6 +2126,14 @@ class ScanImportView(QWidget):
         bind_icon(self._btn_scan_watch, "search", size=14)
         self._btn_scan_watch.clicked.connect(self._scan_watch_now)
         wr2.addWidget(self._btn_scan_watch)
+        self._btn_open_import_folder = QPushButton(
+            tr("scan.open_import_folder")
+        )
+        bind_icon(self._btn_open_import_folder, "folder", size=14)
+        self._btn_open_import_folder.clicked.connect(
+            self._open_import_folder
+        )
+        wr2.addWidget(self._btn_open_import_folder)
         self._btn_control_scan = QPushButton(tr("watch.control_scan"))
         bind_icon(self._btn_control_scan, "check", size=14)
         self._btn_control_scan.clicked.connect(self._control_scan_now)
@@ -4808,8 +4816,10 @@ class ScanImportView(QWidget):
 
         Återanvänder bevakarens archive_processed_file så registren
         (processed/parkerade) hålls synkade av exakt samma maskineri
-        som vid spartillfället; en fil som redan ligger i sin årsmapp
-        flyttas aldrig om. Rader utan datum/bevakarrot lämnas kvar
+        som vid spartillfället; målet är ``<importmapp>/Arkiv/<år>/``
+        (beskod 33: samma konvention som betaldaoriginalen) och en fil
+        som redan ligger där flyttas aldrig om. Rader utan
+        datum/bevakarrot lämnas kvar
         (de årsarkiveras som tidigare vid spara/Betald). Fel får
         aldrig stoppa matchningen.
         """
@@ -4825,7 +4835,9 @@ class ScanImportView(QWidget):
             if not callable(fn):
                 return False
             date = str(row.get("date", "") or "").strip()
-            new_path = fn(path, date[:10])
+            new_path = fn(
+                path, date[:10], archive_subfolder="Arkiv"
+            )
             if not new_path or Path(new_path) == src:
                 return False
             row["_path"] = new_path
@@ -4842,6 +4854,53 @@ class ScanImportView(QWidget):
                 "(raden påverkas ej): %s", exc,
             )
             return False
+
+    def _open_import_folder(self) -> None:
+        """(beskod 33) Öppnar importmappen i filhanteraren.
+
+        Vald rads originalmapp vinner (där ligger redan arkiverade
+        original i Arkiv/<åår>/), annars första bevakade mappen;
+        ingen konfigurerad → tydlig status, aldrig tyst.
+        """
+        try:
+            from PySide6.QtGui import QDesktopServices, QUrl
+
+            target = ""
+            try:
+                cur = self._tbl.currentRow()
+                if 0 <= cur < len(self._rows):
+                    p = str(
+                        self._rows[cur].get("_path", "") or ""
+                    ).strip()
+                    if p and Path(p).parent.is_dir():
+                        target = str(Path(p).parent)
+            except Exception:
+                target = ""
+            if not target:
+                watch = getattr(self, "_watch", None)
+                for entry in (getattr(watch, "folders", None) or []):
+                    p = (
+                        entry.get("path", "") or ""
+                        if isinstance(entry, dict) else ""
+                    )
+                    p = str(p).strip()
+                    if p and Path(p).is_dir():
+                        target = p
+                        break
+            if not target:
+                msg = tr("scan.no_import_folder")
+            else:
+                QDesktopServices.openUrl(QUrl.fromLocalFile(target))
+                msg = tr("scan.import_folder_opened", path=target)
+            try:
+                self._lbl_status.setText(msg)
+                host = self.window()
+                if host is not self and hasattr(host, "set_status"):
+                    host.set_status(msg, 6000)
+            except Exception:
+                pass
+        except Exception as exc:
+            log.warning("open import folder: %s", exc)
 
     def _ensure_verified_template_from_row(
         self, row: dict, supplier: str,
