@@ -5,11 +5,7 @@
 ### Svenska
 - **Markera + tryck plus: valda rader i exporten (beskod 39)**: kryssrutan per rad finns sedan beskod 26 — NYTT är **＋ Markera valda** (eller tangenten **+**): rader du valt i tabellen (radmarkering) kryssas in för export direkt, med samma 10-tak och tydlig status vid överflöd (**－ Avmarkera valda** / tangenten **-** avkryssar). Knapparna ligger i exportpanelen bredvid "Markera visade/Avmarkera"; kortkommandon i vykontext; 6 nya i18n-nycklar (sv/en). 7 nya tester (`tests/test_export_plus_selection.py`).
 
-- **Mark + press plus: selected rows into the export (message 39)**: the per-row checkbox has existed since message 26 — NEW is **＋ Mark selected** (or the **+** key): rows you selected in the table (row selection) are checked for export directly, with the same cap of 10 and clear status on overflow (**－ Unmark selected** / the **-** key unchecks them). The buttons sit in the export panel next to "Mark shown/Clear marked"; shortcuts in view context; 6 new i18n keys (sv/en). 7 new tests (`tests/test_export_plus_selection.py`).
-
 - **Beskod 38 (status, ingen kodändring)**: skärmdokumentation — appen körs med alla senaste flöden synliga i Fakturor (filter Pilkington, "Markerade: 1 st · 3 904,00 SEK"-räknaren per beskod 26, exportmarkering med tak 10 + "Bifoga alla sidor"-val per beskod 19, kreditfaktura med negativt belopp, att-betala-bar med 13 obetalda). Ingen ny funktionalitet beställd i detta besked.
-
-- **Message 38 (status, no code change)**: screenshot documentation — the app runs with all recent flows visible in Invoices (Pilkington filter, the "Markerade: 1 st · 3 904,00 SEK" counter per message 26, export marking with the cap of 10 + "Bifoga alla sidor" choice per message 19, a credit invoice with negative amount, the to-pay bar showing 13 unpaid). No new functionality ordered in this message.
 
 - **Besked 37 (beslut, ingen kodändring): flytt vid match bekräftad** — användaren bekräftade designen "så fort dom är matchade flyttas dom" (beskod 32/34). Årsmappar skapas on-demand först när filen bearbetats (match/spara/Betald); parkerade rader flyttas aldrig förrän de granskas/matchas; ingen bulk-organisering av oregistrerade gamla filer beställd. Senaste release (byggd på 40d7d39) innehåller hela flödet.
 
@@ -189,6 +185,10 @@
 - **Bättre leverantörsmatchning via fakturalogotyp** — sparade logotyper kan hittas även när de flyttats på PDF-sidan. Matchningsdialogen visar verkliga, beskurna logotyper från originalfakturan (inga monogram) och rankar den starkaste träffen först. Manuell matchning kan också öppna originalet för att markera logotypen; osäkra träffar kräver fortfarande användarens val.
 
 ### English
+- **Mark + press plus: selected rows into the export (message 39)**: the per-row checkbox has existed since message 26 — NEW is **＋ Mark selected** (or the **+** key): rows you selected in the table (row selection) are checked for export directly, with the same cap of 10 and clear status on overflow (**－ Unmark selected** / the **-** key unchecks them). The buttons sit in the export panel next to "Mark shown/Clear marked"; shortcuts in view context; 6 new i18n keys (sv/en). 7 new tests (`tests/test_export_plus_selection.py`).
+
+- **Message 38 (status, no code change)**: screenshot documentation — the app runs with all recent flows visible in Invoices (Pilkington filter, the "Markerade: 1 st · 3 904,00 SEK" counter per message 26, export marking with the cap of 10 + "Bifoga alla sidor" choice per message 19, a credit invoice with negative amount, the to-pay bar showing 13 unpaid). No new functionality ordered in this message.
+
 - **Message 37 (decision, no code change): move-on-match confirmed** — the user confirmed the design "as soon as they are matched they are moved" (messages 32/34). Year folders are created on-demand only once the file has been processed (match/save/paid); parked rows are never moved until reviewed/matched; no bulk organizing of unregistered old files was ordered. The latest release (built from 40d7d39) contains the complete flow.
 
 - **Right-click an import invoice: Open folder + Reveal file (message 36)**: two new entries in the Import view's existing right-click menu (next to "Open original"): **📂 Open folder** opens the row's original folder in the file manager; **🎯 Reveal file in folder** opens the folder with the file pre-selected — Windows `explorer /select,`, macOS `open -R`, others the folder. Missing row/file → clear status (existing keys `scan.select_row`/`scan.open_missing`); new i18n keys (sv/en) + `scan.reveal_done` status.
