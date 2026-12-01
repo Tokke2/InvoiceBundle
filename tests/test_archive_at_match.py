@@ -72,15 +72,17 @@ def test_paid_flow_hooks_are_untouched():
     assert "def _sort_paid_original(" in t
 
 
-def test_match_hook_targets_import_folder_arkiv_subfolder():
-    """beskod 33: match-arkivet lagger i <importmapp>/Arkiv/<aar>/"""
+def test_match_hook_targets_import_folder_year_folder():
+    """beskod 34: match-arkivet är <importmapp>/<årtal>/ — års-mappen
+    direkt i importmappen, ingen Arkiv-nivå (användarens beslut)."""
     t = _src(VIEW)
-    assert 'archive_subfolder="Arkiv"' in t
-    assert "<importmapp>/Arkiv/<" in t
+    assert "new_path = fn(path, date[:10])" in t
+    assert "archive_subfolder" not in t
+    assert "<importmapp>/<årtal>/" in t
     w = _src(WATCH)
-    assert 'archive_subfolder: str = "Arkiv"' in w
-    assert 'matching_root / sub / f"{year:04d}"' in w
-    # docknaren (idempotens) jamfor mot exakt Arkiv/<aar>
+    assert 'archive_dir = matching_root / f"{year:04d}"' in w
+    assert "archive_subfolder" not in w
+    # docknaren (idempotens) jämför mot exakt <importmapp>/<årtal>/
     assert (
         "if source.parent.resolve() == archive_dir.resolve():"
         in w

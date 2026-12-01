@@ -4816,9 +4816,9 @@ class ScanImportView(QWidget):
 
         Återanvänder bevakarens archive_processed_file så registren
         (processed/parkerade) hålls synkade av exakt samma maskineri
-        som vid spartillfället; målet är ``<importmapp>/Arkiv/<år>/``
-        (beskod 33: samma konvention som betaldaoriginalen) och en fil
-        som redan ligger där flyttas aldrig om. Rader utan
+        som vid spartillfället; målet är ``<importmapp>/<årtal>/``
+        (beskod 34: års-mappen direkt i importmappen) och en fil som
+        redan ligger i rätt årsmapp flyttas aldrig om. Rader utan
         datum/bevakarrot lämnas kvar
         (de årsarkiveras som tidigare vid spara/Betald). Fel får
         aldrig stoppa matchningen.
@@ -4835,9 +4835,7 @@ class ScanImportView(QWidget):
             if not callable(fn):
                 return False
             date = str(row.get("date", "") or "").strip()
-            new_path = fn(
-                path, date[:10], archive_subfolder="Arkiv"
-            )
+            new_path = fn(path, date[:10])
             if not new_path or Path(new_path) == src:
                 return False
             row["_path"] = new_path
