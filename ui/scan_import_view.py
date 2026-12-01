@@ -4473,6 +4473,8 @@ class ScanImportView(QWidget):
             "SCAN_IMPORT: %s matchad av sparad mall '%s' före "
             "frågan", row.get("file", ""), tname,
         )
+        # (beskod 32) matchningen är klar → originalet till årsmappen
+        self._archive_matched_row_original_now(row)
         return True
 
     def _ask_user_for_match(self, row: dict) -> bool:
@@ -4794,9 +4796,52 @@ class ScanImportView(QWidget):
         row["status"] = self._compute_status(
             row, bool(text or row.get("_path"))
         )
+        # (beskod 32) matchningen är klar → originalet till årsmappen
+        self._archive_matched_row_original_now(row)
         if correction_note:
             return " ".join(filter(None, (correction_note, note)))
         return note
+
+    def _archive_matched_row_original_now(self, row: dict) -> bool:
+        """(beskod 32) Originalet årssorteras SÅ SNART matchningen är
+        klar — inte först när raden sparas/importeras.
+
+        Återanvänder bevakarens archive_processed_file så registren
+        (processed/parkerade) hålls synkade av exakt samma maskineri
+        som vid spartillfället; en fil som redan ligger i sin årsmapp
+        flyttas aldrig om. Rader utan datum/bevakarrot lämnas kvar
+        (de årsarkiveras som tidigare vid spara/Betald). Fel får
+        aldrig stoppa matchningen.
+        """
+        try:
+            path = str(row.get("_path", "") or "").strip()
+            if not path:
+                return False
+            src = Path(path)
+            if not src.is_file():
+                return False
+            watch = getattr(self, "_watch", None)
+            fn = getattr(watch, "archive_processed_file", None)
+            if not callable(fn):
+                return False
+            date = str(row.get("date", "") or "").strip()
+            new_path = fn(path, date[:10])
+            if not new_path or Path(new_path) == src:
+                return False
+            row["_path"] = new_path
+            if row.get("attachment"):
+                row["attachment"] = new_path
+            log.info(
+                "MATCH-ARKIV: originalet årssorterat vid matchning: "
+                "%s → %s", src.name, new_path,
+            )
+            return True
+        except Exception as exc:
+            log.warning(
+                "MATCH-ARKIV: kunde inte årssortera vid matchning "
+                "(raden påverkas ej): %s", exc,
+            )
+            return False
 
     def _ensure_verified_template_from_row(
         self, row: dict, supplier: str,
