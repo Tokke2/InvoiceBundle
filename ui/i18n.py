@@ -1034,6 +1034,8 @@ _STRINGS: dict[str, dict[str, str]] = {
     "scan.templates_btn": {"sv": "🧩  Mallar ({n})", "en": "🧩  Templates ({n})"},
     "scan.template_used": {"sv": "redo 🧩", "en": "ready 🧩"},
     "tmpl.title": {"sv": "🧩  Fakturamall — {supplier}", "en": "🧩  Invoice template — {supplier}"},
+    "tmpl.title_variants": {"sv": "🧩  Fakturamall — {supplier} ({n} mallvarianter)", "en": "🧩  Invoice template — {supplier} ({n} template variants)"},
+    "tmpl.variants_status": {"sv": "{n} mallvarianter sparas nu för {supplier} (max 15) — rätt variant väljs automatiskt per faktura", "en": "{n} template variants now saved for {supplier} (max 15) — the right variant is picked automatically per invoice"},
     "tmpl.supplier": {"sv": "Leverantör:", "en": "Supplier:"},
     "tmpl.match_bg": {"sv": "Matcha via BG i fakturan", "en": "Match from invoice bankgiro"},
     "tmpl.match_identifiers": {"sv": "Matcha org.nr/BG", "en": "Match by org. no./BG"},

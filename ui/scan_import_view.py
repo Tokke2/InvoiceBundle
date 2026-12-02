@@ -755,7 +755,25 @@ class TemplateDialog(QDialog):
                 continue
         self._active = ""
 
-        self.setWindowTitle(tr("tmpl.title", supplier=supplier or "…"))
+        # (beskod 49) Insyn: samma leverantör kan ha upp till 15
+        # mallvarianter (olika layouter/sidor) — visa antalet i
+        # titeln så användaren ser att fler än en sparats.
+        try:
+            existing_variants = (
+                si.template_variants(existing)
+                if isinstance(existing, dict) and existing else []
+            )
+        except Exception:
+            existing_variants = []
+        self._existing_variant_count = len(existing_variants)
+        if self._existing_variant_count >= 2:
+            self.setWindowTitle(tr(
+                "tmpl.title_variants",
+                supplier=supplier or "…",
+                n=self._existing_variant_count,
+            ))
+        else:
+            self.setWindowTitle(tr("tmpl.title", supplier=supplier or "…"))
         root = QVBoxLayout(self)
         root.setContentsMargins(10, 8, 10, 8)
         root.setSpacing(6)
@@ -7297,7 +7315,7 @@ class ScanImportView(QWidget):
                 or getattr(dlg, "_fields_removed", False)
             )
         )
-        supplier, _, _ = si.store_supplier_template(
+        supplier, saved_entry, _ = si.store_supplier_template(
             templates, supplier, candidate,
             max_templates=si.MAX_TEMPLATES_PER_SUPPLIER,
             replace_primary=replace_primary,
@@ -7317,6 +7335,20 @@ class ScanImportView(QWidget):
         )
         self._refresh_table()
         status = tr("tmpl.saved", supplier=supplier)
+        # (beskod 49) synlig bekräftelse: antal mallvarianter nu
+        # (olika layouter/sidor för samma leverantör) — aldrig tyst.
+        try:
+            variants_now = (
+                si.template_variants(saved_entry)
+                if isinstance(saved_entry, dict) else []
+            )
+        except Exception:
+            variants_now = []
+        if len(variants_now) >= 2:
+            status += "  ·  " + tr(
+                "tmpl.variants_status",
+                n=len(variants_now), supplier=supplier,
+            )
         if note:
             status += "  ·  " + note
         self._lbl_status.setText(status)
