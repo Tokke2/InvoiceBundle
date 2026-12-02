@@ -46,6 +46,10 @@ detta repo. Vid ny app: byt bara profilen.
   manuella dialogen (tyst omstart) och den dagliga 00:00-uppdateringen
   startar om appen av sig själva; omstarten sker alltid minimerat och
   fönsterlöst (``--minimized``, pythonw).
+* **Startläge (beskod 53):** manuell start (dubbelklick utan
+  ``--minimized``) öppnar fönstret SYNLIGT och centrerat direkt —
+  aldrig gömd i systemfältet; bara autostart/omstart är minimerad
+  i tray. Inget terminalfönster gäller fortfarande alltid.
 * **Avancerat dagligt loggsystem:** dagens logg = exakt 3 filer
   (``logs/app.log`` + ``logs/autostart.log`` + ``logs/felsamling.log``);
   gårdagens arkiveras till ``logs/archive/`` och rensas efter 7 dagar;

@@ -23,7 +23,9 @@ Ansvar (i startordning):
     9.  Skapa MainWindow, kör plugin phase-2, koppla watchers
     9b. Globala snabbknappar: Ctrl+1–7 (flikhopp), Ctrl+E (export),
         F5 (uppdatera)
-    10. Starta alltid minimerat i systemfältet; utan tray synligt
+    10. Manuell start: fönstret syns DIREKT (beskod 53);
+        autostart/omstart (--minimized): minimerat i systemfältet;
+        utan tray synligt/minimerat i aktivitetsfältet
     11. Kör event-loopen, frigör låset vid avslut
     12. Kraschskydd: CRITICAL-rad i logs/app.log vid startfel
 
@@ -1598,15 +1600,17 @@ def _verify_window_hidden(window: Any) -> None:
 def _start_minimized_or_show(
     window: Any, app_core: Any, autostart_launch: bool
 ) -> None:
-    """Starta alltid minimerat i tray; visa bara om tray saknas.
+    """(beskod 53) Manuell start → fönstret syns DIREKT.
 
-    `start_minimized` och `autostart_launch` behålls i inställningar/
-    startprotokoll för bakåtkompatibilitet, men påverkar inte längre
-    startläget. Utan en fungerande systembricka lämnas fönstret synligt
-    så att appen inte blir omöjlig att hitta.
+    Dubbelklick utan ``--minimized`` öppnar fönstret synligt och
+    centrerat — användaren ska inte behöva jaga tray-ikonen och
+    fönstret syns medan övrig init kan klara av sig i bakgrunden.
+    Autostart/omstart (``--minimized``, pythonw) förblir minimerad
+    i tray. Utan en fungerande systembricka vid autostart minimeras
+    fönstret till aktivitetsfältet (aldrig osynligt).
     """
-    del app_core  # gammal inställning får inte kunna slå av minimerad start
-    from PySide6.QtWidgets import QSystemTrayIcon
+    del app_core  # gammal inställning får inte kunna ändra startläget
+    from PySide6.QtWidgets import QApplication, QSystemTrayIcon
 
     tray_available = QSystemTrayIcon.isSystemTrayAvailable()
     tray = getattr(window, "tray", None)
@@ -1616,6 +1620,36 @@ def _start_minimized_or_show(
             tray_ready = bool(tray.isVisible())
         except Exception:
             tray_ready = False
+
+    if not autostart_launch:
+        # (beskod 53) manuell start: synligt fönster direkt — även
+        # när tray finns. Vakterna stängs av så inget döljer det.
+        try:
+            setattr(window, "_startup_hide_guard_active", False)
+            setattr(window, "_startup_minimized_to_taskbar", False)
+        except Exception:
+            pass
+        try:
+            scr = QApplication.primaryScreen().availableGeometry()
+            w = min(window.width() or 1280, scr.width() - 40)
+            h = min(window.height() or 800, scr.height() - 40)
+            window.resize(w, h)
+            window.move(
+                scr.x() + (scr.width() - w) // 2,
+                scr.y() + (scr.height() - h) // 2,
+            )
+        except Exception:
+            pass
+        window.showNormal()
+        window.raise_()
+        window.activateWindow()
+        log.info(
+            "Startar SYNLIGT (manuell start, tray=%s)",
+            tray_ready,
+            extra={"action": "START_VISIBLE"},
+        )
+        _verify_window_visible(window)
+        return
 
     if tray_ready:
         # Vakten får inte ångra ett uttryckligt tray-/fokusöppnande.
@@ -2387,6 +2421,9 @@ def _repair_startup_files() -> None:
                 log.warning("Could not make starter executable %s: %s", name, exc)
 
 
+_MAIN_STARTED = time.monotonic()
+
+
 def main() -> None:
     """Startpunkt — se moduldocstring för steg-för-steg-ordningen."""
     global _SESSION_MONOTONIC
@@ -2694,6 +2731,15 @@ def main() -> None:
             pass
         _start_minimized_or_show(window, app_core, AUTOSTART_LAUNCH)
         window_holder["ready"] = True
+        try:
+            log.info(
+                "START_UP: %d ms från main() till fönstret (minimerat=%s)",
+                int((time.monotonic() - _MAIN_STARTED) * 1000),
+                bool(AUTOSTART_LAUNCH),
+                extra={"action": "START_UP_MS"},
+            )
+        except Exception:
+            pass
         if window_holder.pop("focus_pending", False):
             try:
                 from PySide6.QtCore import QTimer

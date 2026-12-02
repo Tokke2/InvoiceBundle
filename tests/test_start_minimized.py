@@ -1,5 +1,6 @@
 # -*- coding: utf-8 -*-
-"""Startläge: varje normal start minimeras till systemfältet."""
+"""Startläge (beskod 53): manuell start visar fönstret DIREKT;
+autostart/omstart (--minimized) minimeras i systemfältet."""
 from __future__ import annotations
 
 import os
@@ -38,6 +39,9 @@ class _Window:
     def show(self):
         self.calls.append("show")
 
+    def showNormal(self):  # noqa: N802
+        self.calls.append("showNormal")
+
     def raise_(self):
         self.calls.append("raise")
 
@@ -66,6 +70,17 @@ def _install_qt_stub(monkeypatch, tray_available=True):
     package.__path__ = []
     widgets = types.ModuleType("PySide6.QtWidgets")
     widgets.QSystemTrayIcon = _SystemTrayIcon
+
+    class _Screen:
+        def availableGeometry(self):  # noqa: N802
+            return None
+
+    class _Application:
+        @staticmethod
+        def primaryScreen():  # noqa: N802
+            return None
+
+    widgets.QApplication = _Application
     monkeypatch.setitem(sys.modules, "PySide6", package)
     monkeypatch.setitem(sys.modules, "PySide6.QtWidgets", widgets)
 
@@ -80,12 +95,26 @@ def _run(monkeypatch, window, core, autostart, tray_available=True):
     app_main._start_minimized_or_show(window, core, autostart)
 
 
-def test_manual_start_is_minimized_even_if_legacy_setting_is_false(monkeypatch):
+def test_manual_start_shows_window_immediately(monkeypatch):
+    """(beskod 53) Manuell start visar fönstret direkt — även när
+    tray finns; ingen hide, ingen tray-ballong."""
     win = _Window()
     _run(monkeypatch, win, _Core(False), autostart=False)
-    assert "hide" in win.calls
-    assert "show" not in win.calls
-    assert win.tray.messages
+    assert "showNormal" in win.calls
+    assert "activate" in win.calls
+    assert "hide" not in win.calls
+    assert "show" not in win.calls  # showNormal används, inte show
+    assert not getattr(win.tray, "messages", [])
+    assert getattr(win, "_startup_minimized_to_taskbar", False) is False
+    assert getattr(win, "_startup_hide_guard_active", False) is False
+
+
+def test_manual_start_without_tray_shows_window(monkeypatch):
+    win = _Window(tray=False)
+    _run(monkeypatch, win, _Core(True), autostart=False,
+         tray_available=False)
+    assert "showNormal" in win.calls
+    assert "hide" not in win.calls
 
 
 def test_autostart_is_minimized_with_tray(monkeypatch):
@@ -97,10 +126,11 @@ def test_autostart_is_minimized_with_tray(monkeypatch):
 
 
 def test_no_tray_keeps_window_visible(monkeypatch):
+    """(beskod 53) manuell start utan tray → showNormal direkt."""
     win = _Window()
     _run(monkeypatch, win, _Core(False), autostart=False,
          tray_available=False)
-    assert "show" in win.calls
+    assert "showNormal" in win.calls
     assert "hide" not in win.calls
     assert "activate" in win.calls
 
@@ -168,9 +198,11 @@ def test_settings_cannot_disable_always_minimized_start():
     assert "_act_start_minimized" not in main_window
     assert "_toggle_start_minimized" not in main_window
     assert '"menu.start_minimized"' not in i18n
-    assert "Every normal launch" in (PROJECT_DIR / "README.md").read_text(
-        encoding="utf-8"
-    )
+    # (beskod 53) README beskriver nya startregeln: manuell start
+    # synlig, autostart/omstart minimerad.
+    readme = (PROJECT_DIR / "README.md").read_text(encoding="utf-8")
+    assert "A manual launch opens the window immediately" in readme
+    assert "Manuell start öppnar fönstret direkt" in readme
 
 
 def test_no_tray_still_minimizes_real_window_to_taskbar(monkeypatch):
@@ -182,7 +214,9 @@ def test_no_tray_still_minimizes_real_window_to_taskbar(monkeypatch):
         win = _MinimizableWindow(tray=tray)
         if tray and tray_avail:
             win.tray.isVisible = lambda: False
-        _run(monkeypatch, win, _Core(False), autostart=False, tray_available=tray_avail)
+        # (beskod 53) aktivitetsfältet-gällde nu AUTOSTART: manuell
+        # start visar alltid fönstret.
+        _run(monkeypatch, win, _Core(False), autostart=True, tray_available=tray_avail)
         assert "showMinimized" in win.calls
         assert "hide" not in win.calls
         assert "show" not in win.calls

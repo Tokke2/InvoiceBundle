@@ -36,7 +36,7 @@ Byt i menyn **🌐 Språk → Svenska / English** eller på fliken **Inställnin
 
 ## Plattformar
 
-Appen körs på **Windows, macOS och Linux** (Python + PySide6) med samma funktioner och samma gränssnitt. Varje normal start börjar minimerad i systemfältet; om systemfält saknas visas fönstret så att appen inte blir oåtkomlig.
+Appen körs på **Windows, macOS och Linux** (Python + PySide6) med samma funktioner och samma gränssnitt. Manuell start öppnar fönstret direkt (beskod 53); autostart och omstart efter uppdatering börjar minimerade i systemfältet, och utan systemfält visas fönstret så att appen inte blir oåtkomlig.
 
 | | Windows | macOS | Linux |
 | --- | --- | --- | --- |
@@ -68,7 +68,7 @@ Betalningen sker via Swish, PayPal eller Ko-fi. Programmet ser inga betalningsup
 
 1. Lägg hela mappen där du vill, till exempel `D:\Program\Fakturabunten`. Sökvägen spelar ingen roll.
 2. Dubbelklicka på **`Starta Fakturabunten.bat`**. Startfilen söker efter systeminstallerad Python, även utanför PATH. Finns Python startar appen utan att fråga om installation. Saknas Python erbjuder den att öppna Python.orgs sida för den senaste stabila versionen; du installerar själv och startar sedan filen igen. Hittas bara en gammal eller trasig Python visas ett fel i stället för ett installationserbjudande. Appen kräver en fungerande Python 3.10 eller nyare.
-3. Appen använder en systeminstallerad Python (per användare eller dator), aldrig en kopia i appmappen. Den provar installerade tolkar med appens beroenden och Qt-runtime, sparar en fungerande sökväg/version i `data/python_runtime_selection.json` och återtestar valet vid senare starter. Den börjar minimerad i systemfältet; öppna den från tray-ikonen. Om ikonen inte syns direkt, kontrollera Windows dolda ikoner (`^`) vid klockan.
+3. Appen använder en systeminstallerad Python (per användare eller dator), aldrig en kopia i appmappen. Den provar installerade tolkar med appens beroenden och Qt-runtime, sparar en fungerande sökväg/version i `data/python_runtime_selection.json` och återtestar valet vid senare starter. Autostart/omstart börjar minimerad i systemfältet; en manuell start öppnar fönstret direkt. Om tray-ikonen inte syns, kontrollera Windows dolda ikoner (`^`) vid klockan.
 
 Saknade Python-paket (`PySide6`, `reportlab`, `pypdf`, `pytesseract`) hämtas automatiskt vid start, bara om de behövs. `pytesseract` är Python-gränssnittet; för OCR av skannade PDF:er och bilder krävs dessutom Tesseract-programmet (med svensk eller engelsk språkdata). Om OCR-motorn saknas visas en varning i Import — fakturan registreras inte tyst med påhittade uppgifter.
 
@@ -78,7 +78,7 @@ Saknade Python-paket (`PySide6`, `reportlab`, `pypdf`, `pytesseract`) hämtas au
 
 1. Lägg hela mappen där du vill. På **macOS** öppnar du `Starta Fakturabunten.command`. På **Linux** kör du `sh 'Starta Fakturabunten.sh'` i mappen, eller väljer Kör som program i filhanteraren.
 2. Startfilen använder en system-Python om en sådan hittas och frågar då aldrig om Pythoninstallation. Bara om Python saknas erbjuds du att öppna den officiella nedladdningssidan; installera där och starta filen igen. En gammal eller trasig hittad Python ger ett fel utan installationserbjudande. På Linux kan distributionens pakethanterare ha en äldre version än den senaste på Python.org.
-3. Appen behöver Python 3.10 eller nyare och hämtar saknade appberoenden vid behov. Den börjar minimerad i systemfältet; klicka på ikonen för att öppna fönstret. Om en uppackare har tagit bort körrättigheten på macOS, kör `chmod u+x 'Starta Fakturabunten.command'` en gång.
+3. Appen behöver Python 3.10 eller nyare och hämtar saknade appberoenden vid behov. Autostart/omstart börjar minimerad i systemfältet; en manuell start öppnar fönstret direkt. Om en uppackare har tagit bort körrättigheten på macOS, kör `chmod u+x 'Starta Fakturabunten.command'` en gång.
 
 - **Linux:** systemfältet kräver AppIndicator/StatusNotifier-stöd (finns i KDE, Xfce, Cinnamon, MATE och GNOME med tillägget *AppIndicator and KStatusNotifierItem Support*). Saknas stödet visas inget fält — då stannar fönstret kvar i aktivitetsfältet och statusraden säger till. Filer öppnas med `xdg-open`, utskrift går via `lp` (CUPS). Autostart skrivs som `~/.config/autostart/Fakturabunten.desktop`.
 - **macOS:** ikonen läggs i menyraden som en monokrom *template*-bild, så den följer ljust/mörkt läge automatiskt. Filer öppnas med `open`, utskrift går via `lpr`. Autostart läggs som en LaunchAgent i `~/Library/LaunchAgents` och laddas med `launchctl bootstrap` (äldre macOS: `load`). Första gången kan macOS fråga om åtkomst till mappen — godkänn det, annars kan appen inte läsa eller flytta fakturor.
@@ -139,7 +139,7 @@ Switch via the **🌐 Language** menu or the **Settings** tab — the change app
 
 ## Platforms
 
-The app runs on **Windows, macOS and Linux** (Python + PySide6) with the same features and the same interface. Every normal launch starts minimized to the system tray; if no tray is available, the window stays visible so the app cannot become inaccessible.
+The app runs on **Windows, macOS and Linux** (Python + PySide6) with the same features and the same interface. A manual launch opens the window immediately (message 53); autostart and post-update restarts start minimized to the system tray, and with no tray the window stays visible so the app cannot become inaccessible.
 
 | | Windows | macOS | Linux |
 | --- | --- | --- | --- |

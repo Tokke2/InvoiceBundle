@@ -35,6 +35,9 @@ Dessa regler gäller alltid för alla som utvecklar Fakturabunten
   Releases — aldrig på ett direkt utcheck av `main`.
 * Efter varje lyckad uppdatering startar appen om av sig själva
   (tyst omstart) och startar minimerat — aldrig ett extra klick.
+* Startläge (beskod 53): manuell start öppnar fönstret synligt
+  direkt (START_VISIBLE) — bara autostart/omstart (--minimized)
+  startar minimerat i tray; aldrig terminalfönster.
 * Loggkontrakt: dagens logg = 3 filer (app.log, autostart.log,
   felsamling.log); gårdagens arkiveras och rensas efter 7 dagar;
   felloggen innehåller alla ej åtgärdade fel och rensar åtgärdade
