@@ -1,11 +1,10 @@
-"""Arkivering vid lyckad matchning (beskod 32).
+"""Matchning/registrering flyttar ALDRIG originalet (beskod 45).
 
-Användaren valde: originalet ska till årsmappen SÅ SNART matchningen
-är klar — inte först när raden sparas/importeras eller markeras
-Betald. Implementeringen återanvänder bevakarens
-``archive_processed_file`` (samma maskineri som vid spara: flytt till
-``<bevakad mapp>/<åår>/``, synk av processed/parkerade-registren,
-idempotensvakt för redan arkiverade filer).
+Ersätter beskod 32/34 ("arkiv vid match"): obetalda original ligger
+kvar lösa i importmappen och får ALDRIG flyttas till årsmappar.
+Endast BETALDA original årssorteras — Arkiv/<år>/ i importmappens
+rot (beskod 24/44) — vid Betald-markering eller export via
+app._sort_paid_original; dubbletter hamnar i dubbletter/<år>/.
 
 Qt-filer kan inte importeras i sandboxen (ingen libGL/PySide) —
 kontraktet låses med text-lås + kompilering, enligt etablerat mönster.
@@ -26,67 +25,41 @@ def _src(path: Path) -> str:
     return path.read_text(encoding="utf-8")
 
 
-def test_view_has_archive_at_match_method():
+def test_match_flow_moves_nothing():
+    """(beskod 45) Ingen arkivering vid matchning — originalet stannar
+    löst i importmappen tills fakturan markeras Betald."""
     t = _src(VIEW)
-    assert "def _archive_matched_row_original_now(self, row: dict) -> bool:" in t
-    assert "MATCH-ARKIV: originalet årssorterat vid matchning" in t
-    assert "getattr(watch, \"archive_processed_file\", None)" in t
-    assert "MATCH-ARKIV: originalet årssorterat vid matchning" in t
-    # Registret följer med: radens sökväg uppdateras efter flytten
-    assert 'row["_path"] = new_path' in t
-    assert 'row["attachment"] = new_path' in t
-    # Fel får aldrig stoppa matchningen
-    assert "raden påverkas ej" in t
+    assert "_archive_matched_row_original_now" not in t
+    assert "archive_processed_file" not in t
+    assert "MATCH-ARKIV" not in t
+    # Matchningsflödena i övrigt oförändrade (beskod 22/23)
+    assert 'row["saved_template_resolved"] = True' in t
+    assert "note = self._learn_from_match(row, chosen)" in t
 
 
-def test_both_match_confirmation_paths_call_the_hook():
+def test_registration_flow_moves_nothing():
     t = _src(VIEW)
-    # 1) manuell bekräftelse i matchningsdialogen
-    # 2) sparad mall som träffar före frågan (beskod 23-flödet)
-    assert t.count("self._archive_matched_row_original_now(row)") == 2
-    # Ordning i filen: mallvägen ligger före dialogvägen
-    tmpl_i = t.index('row["saved_template_resolved"] = True')
-    hook2_i = t.index("# (beskod 32) matchningen är klar", tmpl_i)
-    learn_i = t.index("note = self._learn_from_match(row, chosen)")
-    hook1_i = t.index("# (beskod 32) matchningen är klar", learn_i)
-    assert tmpl_i < hook2_i < learn_i < hook1_i
-
-
-def test_watcher_machinery_is_reused_with_idempotency_and_registry_sync():
-    t = _src(WATCH)
-    # Idempotens: redan i exakt mål-årsmapp → ingen ny flytt
-    assert (
-        "if source.parent.resolve() == archive_dir.resolve():"
-        in t
-    )
-    # Registret synkas (processed + parkerade) vid flytten
-    assert 'for info in self._config.get("processed", {}).values():' in t
-    assert 'for parked in self._config.get("parked", []):' in t
+    assert "archive_processed_file" not in t
+    assert "move_registered_original_into_year_folder" not in t
+    assert "watch.archive_year_prompt" not in t
 
 
 def test_paid_flow_hooks_are_untouched():
-    """Besked 24-flödet (Betald/Arkiverad → Arkiv/<år>/ bredvid
-    filen) ska vara oförändrat av besked 32."""
+    """Besked 24/44-flödet (Betald/Arkiverad → Arkiv/<år>/ i
+    importmappens rot) ska vara oförändrat av beskod 45."""
     t = _src(APP)
     assert t.count("self._sort_paid_original(") == 3  # 2 anrop + 1 definiering används
     assert "def _sort_paid_original(" in t
 
 
-def test_match_hook_targets_import_folder_year_folder():
-    """beskod 34: match-arkivet är <importmapp>/<årtal>/ — års-mappen
-    direkt i importmappen, ingen Arkiv-nivå (användarens beslut)."""
-    t = _src(VIEW)
-    assert "new_path = fn(path, date[:10])" in t
-    assert "archive_subfolder" not in t
-    assert "<importmapp>/<årtal>/" in t
+def test_backsort_kept_for_paid_only():
+    """(beskod 45) Bevakarens backsortering gäller endast BETALDA
+    original — målet är Arkiv/<år>/ i importmappens rot (beskod 44)."""
     w = _src(WATCH)
-    assert 'archive_dir = matching_root / f"{year:04d}"' in w
-    assert "archive_subfolder" not in w
-    # docknaren (idempotens) jämför mot exakt <importmapp>/<årtal>/
-    assert (
-        "if source.parent.resolve() == archive_dir.resolve():"
-        in w
-    )
+    assert '"Betald", "Arkiverad"' in w
+    assert "base_dir=self.root_for_path(path) or None" in w
+    # arkiv-/dubbletter-mappar skannas fortfarande aldrig
+    assert 'd.lower() not in ("arkiv", DUPLICATE_FOLDER_NAME)' in w
 
 
 def test_paid_sort_never_nests_arkiv_folders(tmp_path):
@@ -131,7 +104,6 @@ def test_open_import_folder_button_and_handler():
     assert 'bind_icon(self._btn_open_import_folder, "folder", size=14)' in t
     assert "def _open_import_folder(self) -> None:" in t
     assert "QDesktopServices.openUrl(" in t
-    assert "scan.import_folder_opened" in t
     assert "scan.import_folder_opened" in t
     assert "scan.no_import_folder" in t
     i18n = _src(PROJECT_DIR / "ui" / "i18n.py")

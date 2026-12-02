@@ -617,19 +617,18 @@ def test_watch_archive_requires_invoice_year(tmp_path):
     assert not (folder / "2023").exists()
 
 
-def test_scan_import_prompts_fallback_after_successful_registration(
-    tmp_path, monkeypatch,
-):
-    """Missing/invalid dates ask even in silent import, after DB save."""
+def test_scan_import_keeps_unpaid_original_in_place(tmp_path):
+    """(beskod 45) Registration NEVER moves the original and never
+    asks for a year: unpaid originals stay unsorted in the import
+    folder. Malformed dates are still not persisted."""
     _qapp()
     from types import SimpleNamespace
 
-    from ui.scan_import_view import QInputDialog, ScanImportView
+    from ui.scan_import_view import ScanImportView
 
     folder = tmp_path / "watched"
     folder.mkdir()
     events = []
-    prompt_calls = []
 
     class App:
         def add_invoice(self, data):
@@ -637,60 +636,40 @@ def test_scan_import_prompts_fallback_after_successful_registration(
             self.record = {"id": "scan-1", **data}
             return dict(self.record)
 
-        def update_invoice(self, record_id, patch):
-            assert record_id == "scan-1"
-            events.append("update")
-            self.record.update(patch)
-            return dict(self.record)
-
-        def get_invoice(self, record_id):
-            return dict(self.record) if record_id == "scan-1" else None
-
     class Archive:
         folders = [{"path": str(folder)}]
 
         @staticmethod
-        def archive_processed_file(path, invoice_date):
-            events.append("archive")
-            if not invoice_date:
-                return str(path)
-            target = folder / invoice_date[:4] / Path(path).name
-            target.parent.mkdir(parents=True, exist_ok=True)
-            os.replace(str(path), str(target))
-            return str(target)
+        def archive_processed_file(*args):
+            raise AssertionError(
+                "beskod 45: original flyttas aldrig vid registrering"
+            )
 
-    def _ask(*args):
-        events.append("prompt")
-        prompt_calls.append(args)
-        return 2024, True
-
-    monkeypatch.setattr(QInputDialog, "getInt", _ask)
     app = App()
     view = SimpleNamespace(_app=app, _watch=Archive())
 
-    for index, invalid_date in enumerate(("", "not-a-date")):
+    for index, raw_date in enumerate(("", "not-a-date", "2023-04-01")):
         source = folder / f"invoice-{index}.pdf"
         source.write_bytes(b"original")
         data = {
             "supplier": "Pilkington",
             "invoice_number": str(index),
-            "date": invalid_date,
+            "date": raw_date,
             "attachment": str(source),
         }
-        start = len(events)
         assert ScanImportView._save_invoice(
             view, data, source=str(source), silent=True
         )
-        assert events[start:] == ["register", "prompt", "archive", "update"]
-        assert app.record["date"] == ""
-        assert app.record["attachment"] == str(
-            folder / "2024" / source.name
-        )
-        assert not source.exists()
-        assert Path(app.record["attachment"]).is_file()
-        assert data["attachment"] == app.record["attachment"]
-
-    assert len(prompt_calls) == 2
+        assert events == ["register"] * (index + 1)
+        assert app.record["attachment"] == str(source)
+        assert data["attachment"] == str(source)
+        assert source.is_file()
+        assert not (folder / "2023").exists()
+        assert not (folder / "Arkiv").exists()
+        if raw_date == "not-a-date":
+            assert app.record["date"] == ""
+        else:
+            assert app.record["date"] == raw_date
 
 
 def test_scan_import_failed_registration_does_not_prompt_or_archive(

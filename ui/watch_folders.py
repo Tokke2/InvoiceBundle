@@ -73,11 +73,13 @@ try:
     from ui.duplicate_archive import (
         DUPLICATE_FOLDER_NAME,
         archive_duplicate_copy,
+        sort_paid_original_into_year_folder,
     )
 except ImportError:  # fristående körning
     from duplicate_archive import (  # type: ignore[no-redef]
         DUPLICATE_FOLDER_NAME,
         archive_duplicate_copy,
+        sort_paid_original_into_year_folder,
     )
 import re
 import time
@@ -1155,14 +1157,14 @@ class WatchManager(QObject):
     def archive_processed_file(
         self, raw_path: str | Path, invoice_date: str = "",
     ) -> str:
-        """Move a successfully imported watched file into its invoice-year folder.
+        """Move a watched file into ``<watched folder>/<YYYY>/``.
 
-        The archive is ``<watched folder>/<YYYY>/`` (beskod 34:
-        års-mappen direkt i importmappen, ingen Arkiv-nivå). Also
-        called by the match-time archive hook (beskod 32). Call
-        after a successful registration or a confirmed match;
-        incomplete/uncertain rows remain at their source path for
-        review.
+        (beskod 45) Anropas inte längre i produktionen: obetalda
+        original lämnas OSORTERADE i importmappen och betalda
+        årssorteras till ``Arkiv/<år>/`` i importmappens rot via
+        sort_paid_original_into_year_folder (beskod 44). Metoden
+        behålls för bakåtkompatibilitet/test — registersynken
+        (processed + parkerade) och idempotensvakten oförändrade.
         """
         source = Path(str(raw_path or ""))
         if not source.is_file():
@@ -1446,7 +1448,11 @@ class WatchManager(QObject):
     def _archive_existing_registered_original(
         self, path: Path, parsed: dict,
     ) -> str:
-        """Back-sort only an exact registered attachment, never a duplicate copy."""
+        """Back-sort only an exact registered attachment, never a
+        duplicate copy. (beskod 45) Endast BETALDA original
+        (Betald/Arkiverad i huvudregistret) — obetalda lämnas
+        OSORTERADE på plats i importmappen. Målet är Arkiv/<år>/ i
+        importmappens rot (beskod 44), aldrig <importmapp>/<år>/."""
         source_key = _norm_path_key(str(path))
         supplier = str(parsed.get("supplier", "") or "").strip().casefold()
         number = str(parsed.get("invoice_number", "") or "").strip().casefold()
@@ -1465,6 +1471,14 @@ class WatchManager(QObject):
             update_fn = getattr(self._app, "update_invoice", None)
             invoice_id = str(invoice.get("id", "") or "")
             if not callable(update_fn) or not invoice_id:
+                return str(path)
+            # (beskod 45) Obetalda original sorteras ALDRIG — de
+            # ligger kvar lösa i importmappen. Endast betalda
+            # (Betald/Arkiverad i huvudregistret, ännu ej exporterade)
+            # backsorteras hit.
+            if str(invoice.get("status", "") or "").strip() not in (
+                "Betald", "Arkiverad"
+            ):
                 return str(path)
             archive_date = str(invoice.get("date", "") or "").strip()
             try:
@@ -1500,9 +1514,26 @@ class WatchManager(QObject):
                             "SCAN_WATCH: could not ask for an archive year "
                             "for %s: %s", path, prompt_exc,
                         )
-            archived = self.archive_processed_file(path, archive_date)
-            if _norm_path_key(archived) == source_key:
+            # (beskod 45) betalda → Arkiv/<år>/ i importmappens rot
+            # (beskod 44) — aldrig längre <importmapp>/<år>/.
+            archived = sort_paid_original_into_year_folder(
+                path, archive_date,
+                base_dir=self.root_for_path(path) or None,
+            )
+            if not archived or _norm_path_key(archived) == source_key:
                 return str(path)
+            old_key = source_key
+            for info in self._config.get("processed", {}).values():
+                if _norm_path_key(str(info.get("path", ""))) == old_key:
+                    info["path"] = str(archived)
+                    info["file"] = Path(archived).name
+            for parked in self._config.get("parked", []):
+                if _norm_path_key(str(parked.get("path", ""))) == old_key:
+                    parked["path"] = str(archived)
+                    parked["file"] = Path(archived).name
+            self._refresh_processed_paths()
+            self._save()
+            self.changed.emit()
             try:
                 updated = update_fn(invoice_id, {"attachment": archived})
                 if not updated:

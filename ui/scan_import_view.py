@@ -4499,8 +4499,6 @@ class ScanImportView(QWidget):
             "SCAN_IMPORT: %s matchad av sparad mall '%s' före "
             "frågan", row.get("file", ""), tname,
         )
-        # (beskod 32) matchningen är klar → originalet till årsmappen
-        self._archive_matched_row_original_now(row)
         return True
 
     def _ask_user_for_match(self, row: dict) -> bool:
@@ -4822,54 +4820,9 @@ class ScanImportView(QWidget):
         row["status"] = self._compute_status(
             row, bool(text or row.get("_path"))
         )
-        # (beskod 32) matchningen är klar → originalet till årsmappen
-        self._archive_matched_row_original_now(row)
         if correction_note:
             return " ".join(filter(None, (correction_note, note)))
         return note
-
-    def _archive_matched_row_original_now(self, row: dict) -> bool:
-        """(beskod 32) Originalet årssorteras SÅ SNART matchningen är
-        klar — inte först när raden sparas/importeras.
-
-        Återanvänder bevakarens archive_processed_file så registren
-        (processed/parkerade) hålls synkade av exakt samma maskineri
-        som vid spartillfället; målet är ``<importmapp>/<årtal>/``
-        (beskod 34: års-mappen direkt i importmappen) och en fil som
-        redan ligger i rätt årsmapp flyttas aldrig om. Rader utan
-        datum/bevakarrot lämnas kvar
-        (de årsarkiveras som tidigare vid spara/Betald). Fel får
-        aldrig stoppa matchningen.
-        """
-        try:
-            path = str(row.get("_path", "") or "").strip()
-            if not path:
-                return False
-            src = Path(path)
-            if not src.is_file():
-                return False
-            watch = getattr(self, "_watch", None)
-            fn = getattr(watch, "archive_processed_file", None)
-            if not callable(fn):
-                return False
-            date = str(row.get("date", "") or "").strip()
-            new_path = fn(path, date[:10])
-            if not new_path or Path(new_path) == src:
-                return False
-            row["_path"] = new_path
-            if row.get("attachment"):
-                row["attachment"] = new_path
-            log.info(
-                "MATCH-ARKIV: originalet årssorterat vid matchning: "
-                "%s → %s", src.name, new_path,
-            )
-            return True
-        except Exception as exc:
-            log.warning(
-                "MATCH-ARKIV: kunde inte årssortera vid matchning "
-                "(raden påverkas ej): %s", exc,
-            )
-            return False
 
     def _open_import_folder(self) -> None:
         """(beskod 33/40) Öppnar importmappen i filhanteraren.
@@ -9471,10 +9424,12 @@ class ScanImportView(QWidget):
     def _save_invoice(
         self, data: dict, source: str = "", silent: bool = False
     ) -> bool:
-        """Spara först; flytta bevakade original efter lyckad registrering.
-
-        silent=True (auto-import) döljer felmeddelanden, men ersätter inte
-        en nödvändig fråga om fallback-år för en bevakad fil.
+        """Spara först. Originalet flyttas ALDRIG vid registrering
+        (beskod 45): obetalda original ligger kvar osorterade i
+        importmappen; betalda årssorteras till Arkiv/<år>/ i
+        importmappens rot först vid Betald-markering eller export
+        (app._sort_paid_original). silent=True (auto-import) döljer
+        felmeddelanden.
         """
         try:
             if self._app is None:
@@ -9489,56 +9444,29 @@ class ScanImportView(QWidget):
             ).strip()
             if original_attachment and not data.get("attachment"):
                 data["attachment"] = original_attachment
-            archive_manager = getattr(self, "_watch", None)
-            archive_fn = getattr(
-                archive_manager, "archive_processed_file", None
-            )
+            # (beskod 45) Originalet lämnas OSORTERAT på sin plats:
+            # obetalda original ligger kvar lösa i importmappen — de
+            # flyttas ALDRIG till årsmappar. Endast BETALDA original
+            # årssorteras (Arkiv/<år>/ i importmappens rot, beskod
+            # 24/44) vid Betald-markering eller export via
+            # app._sort_paid_original.
+            # Datumhygien: aldrig spara sunkig OCR-text som datum.
             archive_date = str(
                 data.get("date") or data.get("invoice_date") or ""
             ).strip()
-            needs_fallback = False
-            watched_source = False
-            if original_attachment and callable(archive_fn):
+            if archive_date:
                 try:
                     parsed_date = datetime.date.fromisoformat(
                         archive_date[:10]
                     )
                     if not 1900 <= parsed_date.year <= 9999:
-                        raise ValueError("invoice year out of archive range")
+                        raise ValueError("invoice year out of range")
                 except (TypeError, ValueError):
-                    archive_date = ""
                     if data.get("date"):
-                        # Do not persist malformed OCR text as an invoice date.
-                        # The chosen year is only an archive fallback; it does
-                        # not invent a month/day for the invoice record.
                         data["date"] = ""
-                    try:
-                        source_path = Path(original_attachment)
-                        source_resolved = source_path.resolve()
-                        for folder in getattr(
-                            archive_manager, "folders", []
-                        ):
-                            folder_path = str(
-                                folder.get("path", "") or ""
-                            ).strip()
-                            if not folder_path:
-                                continue
-                            root = Path(folder_path).resolve()
-                            if (
-                                source_resolved == root
-                                or root in source_resolved.parents
-                            ):
-                                watched_source = True
-                                break
-                        needs_fallback = watched_source
-                    except Exception as path_exc:
-                        log.warning(
-                            "SCAN_CREATE: could not identify watched source "
-                            "for %s: %s", original_attachment, path_exc,
-                        )
 
-            # Registration is the commit point: no watched-folder file moves
-            # until the invoice exists in the application store.
+            # Registration is the commit point: the original file is
+            # never moved here — only the store save decides success.
             rec = self._app.add_invoice(data)
             log.info(
                 "SCAN_CREATE: faktura skapad från %s → id=%s nummer=%s "
@@ -9549,162 +9477,6 @@ class ScanImportView(QWidget):
                 if isinstance(rec, dict) else "?",
                 rec.get("total_amount") if isinstance(rec, dict) else None,
             )
-
-            if original_attachment and callable(archive_fn):
-                if needs_fallback:
-                    try:
-                        source_path = Path(original_attachment)
-                        try:
-                            default_year = datetime.datetime.fromtimestamp(
-                                source_path.stat().st_mtime
-                            ).year
-                        except (OSError, OverflowError, ValueError):
-                            default_year = datetime.date.today().year
-                        year, accepted = QInputDialog.getInt(
-                            self,
-                            tr("watch.archive_year_title"),
-                            tr("watch.archive_year_prompt"),
-                            default_year,
-                            1900,
-                            9999,
-                            1,
-                        )
-                        if accepted and 1900 <= int(year) <= 9999:
-                            archive_date = f"{int(year):04d}-01-01"
-                    except Exception as prompt_exc:
-                        log.warning(
-                            "SCAN_CREATE: could not ask for an archive "
-                            "year for %s: %s",
-                            original_attachment, prompt_exc,
-                        )
-
-                update_fn = getattr(self._app, "update_invoice", None)
-                record_id = (
-                    str(rec.get("id", "") or "")
-                    if isinstance(rec, dict) else ""
-                )
-                # Without an id/path-update API, keep the source file where it
-                # is rather than create a broken attachment reference.
-                if callable(update_fn) and record_id:
-                    archived_attachment = ""
-                    try:
-                        archived_attachment = str(
-                            archive_fn(original_attachment, archive_date)
-                            or ""
-                        )
-                    except Exception as archive_exc:
-                        log.warning(
-                            "SCAN_CREATE: årsarkivering misslyckades för "
-                            "%s: %s", original_attachment, archive_exc,
-                        )
-
-                    # (beskod 41) Direkt årsmapp även UTANFÖR bevakade
-                    # mappar: om bevakar-arkiveringen inte flyttade
-                    # (filen utanför alla bevakade mappar, eller året
-                    # saknades) flytta nu bredvid filen — <mapp>/<år>/.
-                    if not archived_attachment or (
-                        archived_attachment == original_attachment
-                    ):
-                        try:
-                            if not archive_date and not silent:
-                                fb_path = Path(original_attachment)
-                                try:
-                                    fb_default = (
-                                        datetime.datetime.fromtimestamp(
-                                            fb_path.stat().st_mtime
-                                        ).year
-                                    )
-                                except (
-                                    OSError, OverflowError, ValueError
-                                ):
-                                    fb_default = datetime.date.today().year
-                                fb_year, fb_ok = QInputDialog.getInt(
-                                    self,
-                                    tr("watch.archive_year_title"),
-                                    tr("watch.archive_year_prompt"),
-                                    fb_default,
-                                    1900,
-                                    9999,
-                                    1,
-                                )
-                                if fb_ok and 1900 <= int(fb_year) <= 9999:
-                                    archive_date = (
-                                        f"{int(fb_year):04d}-01-01"
-                                    )
-                            try:
-                                from ui.duplicate_archive import (
-                                    move_registered_original_into_year_folder as _year_fn,
-                                )
-                            except ImportError:
-                                from duplicate_archive import (
-                                    move_registered_original_into_year_folder as _year_fn,
-                                )
-                            if archive_date:
-                                moved_direct = str(
-                                    _year_fn(
-                                        original_attachment, archive_date
-                                    )
-                                    or ""
-                                )
-                                if moved_direct and (
-                                    moved_direct != original_attachment
-                                ):
-                                    archived_attachment = moved_direct
-                        except Exception as year_exc:
-                            log.warning(
-                                "SCAN_CREATE: direkt årsmapp misslyckades "
-                                "för %s: %s",
-                                original_attachment, year_exc,
-                            )
-
-                    if archived_attachment and (
-                        archived_attachment != original_attachment
-                    ):
-                        try:
-                            updated = update_fn(
-                                record_id,
-                                {"attachment": archived_attachment},
-                            )
-                            if not updated:
-                                get_fn = getattr(
-                                    self._app, "get_invoice", None
-                                )
-                                refreshed = (
-                                    get_fn(record_id)
-                                    if callable(get_fn) else None
-                                )
-                                if (
-                                    not isinstance(refreshed, dict)
-                                    or str(refreshed.get("attachment", ""))
-                                    != archived_attachment
-                                ):
-                                    raise RuntimeError(
-                                        "invoice attachment path was not "
-                                        "persisted"
-                                    )
-                            data["attachment"] = archived_attachment
-                        except Exception as update_exc:
-                            restore_fn = getattr(
-                                archive_manager,
-                                "restore_archived_file", None,
-                            )
-                            if callable(restore_fn):
-                                try:
-                                    restore_fn(
-                                        archived_attachment,
-                                        original_attachment,
-                                    )
-                                except Exception as restore_exc:
-                                    log.error(
-                                        "SCAN_CREATE: rollback årsarkiv "
-                                        "misslyckades: %s", restore_exc,
-                                    )
-                            log.error(
-                                "SCAN_CREATE: kunde inte synka registervägen "
-                                "efter årsarkiv %s → %s: %s",
-                                original_attachment, archived_attachment,
-                                update_exc,
-                            )
             return True
         except Exception as exc:
             log.error("SCAN_CREATE misslyckades: %s", exc, exc_info=True)
