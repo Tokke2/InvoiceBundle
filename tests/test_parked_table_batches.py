@@ -148,10 +148,14 @@ def test_large_lot_is_loaded_in_batches_and_window_stays_responsive(
         _pump(app, view)
 
         assert view._pending_parked_inserts() == 0
-        assert len(view._rows) == 120
+        # (beskod 48) granska-listan visar MAX 10 rader — resten
+        # väntar kvar i parkeringen (påfyllnad när en rad försvinner).
+        from ui.scan_import_view import SCAN_REFILL_BATCH_SIZE
+
+        assert len(view._rows) == SCAN_REFILL_BATCH_SIZE
         # Tabellen är byggd och stämmer med raderna.
         assert view._tbl.rowCount() == len(view._rows)
-        assert "120" in view._lbl_sum.text()
+        assert str(SCAN_REFILL_BATCH_SIZE) in view._lbl_sum.text()
     finally:
         view.close()
 
@@ -168,7 +172,10 @@ def test_batches_call_the_finish_callback_with_every_row(tmp_path):
         assert done == []
         _pump(app, view)
         assert len(done) == 1
-        assert len(done[0]) == 90
+        # (beskod 48) max 10 rader läggs in — resten väntar parkerade.
+        from ui.scan_import_view import SCAN_REFILL_BATCH_SIZE
+
+        assert len(done[0]) == SCAN_REFILL_BATCH_SIZE
     finally:
         view.close()
 

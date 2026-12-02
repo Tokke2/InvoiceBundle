@@ -131,7 +131,7 @@ def test_reprocess_parked_only_stale_context_skips_unchanged_no_template_and_ret
     assert mgr.parked == []
 
 
-def test_review_parked_large_batch_preserves_possible_duplicates_and_loads_all_rows(tmp_path, monkeypatch):
+def test_review_parked_large_batch_preserves_possible_duplicates_and_caps_rows(tmp_path, monkeypatch):
     _qapp()
     import ui.scan_import_view as sv
     from ui.scan_import_view import PARKED_INSERT_CHUNK, ScanImportView
@@ -164,7 +164,11 @@ def test_review_parked_large_batch_preserves_possible_duplicates_and_loads_all_r
         view._offer_template_repairs = lambda _rows: None
 
         view._review_parked()
-        assert len(view._rows) == total
+        # (beskod 48) granska-listan visar MAX 10 rader — resten
+        # väntar kvar i parkeringen (påfyllnad när en rad försvinner).
+        from ui.scan_import_view import SCAN_REFILL_BATCH_SIZE
+
+        assert len(view._rows) == SCAN_REFILL_BATCH_SIZE
         dup_row = next(r for r in view._rows if r.get("file") == "f0.pdf")
         assert dup_row.get("_possible_duplicate") == "possible-duplicate: faktura 1"
         assert sv.ScanImportView._display_status(dup_row).find("dubblett") >= 0

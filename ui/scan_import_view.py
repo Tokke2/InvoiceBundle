@@ -2945,6 +2945,8 @@ class ScanImportView(QWidget):
                 "scan.watch_file_recovered",
                 file=Path(str(path or "")).name,
             ))
+            # (beskod 48) raden försvann — fyll på direkt.
+            self._refill_review_list()
 
     def _show_parked_dialog(self) -> None:
         """Dialog: de här filerna kunde inte tolkas.
@@ -3483,6 +3485,9 @@ class ScanImportView(QWidget):
                     # Hård port: ingen automatisk nästa-batch här —
                     # _refresh_table uppdaterar "Hämta nästa 10".
                     self._update_next_batch_button()
+                    # (beskod 48) men granska-listan fylls på från
+                    # parkeringen när en rad försvinner.
+                    self._refill_review_list()
             self._lbl_status.setText(
                 tr("watch.imported", file=row.get("file", ""))
             )
@@ -6458,6 +6463,13 @@ class ScanImportView(QWidget):
                 )
                 updated_existing = True
                 continue
+            # (beskod 48) Granska-listan visar MAX 10 rader: nya
+            # parkerade väntar kvar i parkeringen och fylls på
+            # automatiskt när en rad hanteras och försvinner
+            # (_refill_review_list). Befintliga rader uppdateras
+            # fortfarande (omtolkning efter inlärning).
+            if len(self._rows) >= SCAN_REFILL_BATCH_SIZE:
+                continue
             auto_visible = (
                 parsed.get("match_uncertain")
                 or parsed.get("ocr_warning")
@@ -6525,14 +6537,18 @@ class ScanImportView(QWidget):
             log.debug("unpark row: %s", exc)
 
     def _collect_uncertain_parked(self) -> None:
-        """Vid start: osäkra parkeringar från tidigare körningar
-        läggs i Import-tabellen direkt (utan dialogregn — de
-        väntar där som röda rader tills användaren matchar dem)."""
+        """Vid start: parkerade original från tidigare körningar
+        läggs i Import-tabellen direkt (utan dialogregn — de väntar
+        där tills användaren matchar dem). (beskod 48) Hela
+        parkeringen fyller listan — max 10 rader syns, resten fylls
+        på automatiskt när en rad hanteras."""
         try:
             watch = getattr(self, "_watch", None)
             if watch is None:
                 return
-            self._add_parked_rows_to_table(list(watch.parked))
+            self._add_parked_rows_to_table(
+                list(watch.parked), force_all=True
+            )
         except Exception as exc:
             log.debug("collect uncertain parked: %s", exc)
 
@@ -6732,6 +6748,10 @@ class ScanImportView(QWidget):
                     self._watch.remove_parked(digest)
                 # Redan i Import-tabellen: uppdatera varningen men
                 # lägg aldrig in samma original två gånger.
+                continue
+            # (beskod 48) max 10 rader i granska-listan — resten
+            # ligger kvar i parkeringen och fylls på automatiskt.
+            if len(self._rows) >= SCAN_REFILL_BATCH_SIZE:
                 continue
             parsed = dict(parked.get("parsed", {}))
             parsed["file"] = parked.get("file", "")
@@ -7673,6 +7693,37 @@ class ScanImportView(QWidget):
             return bool(req())
         return False
 
+    def _refill_review_list(self) -> None:
+        """(beskod 48) Granska-listan hålls fylld — hela tiden.
+
+        Max 10 rader visas (tak); för varje rad som försvinner
+        (registrerad, raderad eller flyttad till Fakturor) hämtas
+        nästa parkerade original automatiskt från parkeringen —
+        inget klick behövs. Resten ligger kvar i parkeringen tills
+        det blir plats. Pågående inläsning/skanning fyller på i
+        sin tur; listan kan aldrig överstiga taket.
+        """
+        if getattr(self, "_scanning_files", False):
+            return
+        deficit = SCAN_REFILL_BATCH_SIZE - len(self._rows)
+        if deficit <= 0:
+            return
+        watch = getattr(self, "_watch", None)
+        parked = list(getattr(watch, "parked", []) or []) if watch else []
+        if not parked:
+            return
+        # Fler kandidater än taket räcker alltid (10 < 40) och håller
+        # inläsningen synkron och snabb — ingen progressbar behövs för
+        # en påfyllnad.
+        self._add_parked_rows_to_table(
+            parked[:PARKED_INSERT_CHUNK], force_all=True
+        )
+        log.info(
+            "SCAN_IMPORT: granska-listan fylldes på — %d/%d rader, %d "
+            "parkade väntar", len(self._rows), SCAN_REFILL_BATCH_SIZE,
+            len(parked),
+        )
+
     def _top_up_scan_batch(self) -> None:
         """Påfyllnad allt eftersom: håller ≤ 10 fakturor i Import.
 
@@ -7686,6 +7737,10 @@ class ScanImportView(QWidget):
             return
         queue = getattr(self, "_pending_scan_queue", None)
         if not queue:
+            # (beskod 48) granska-listan fylls på LÖPANDE från
+            # parkeringen när filkön är tom — nästa parkerade
+            # original automatiskt för varje rad som försvinner.
+            self._refill_review_list()
             if not self._rows:
                 watch = getattr(self, "_watch", None)
                 req = getattr(watch, "request_next_batch", None)
