@@ -2044,6 +2044,9 @@ class ScanImportView(QWidget):
         # leverantörens importmapp + betalda ur JSON-filerna
         # årssorterade — körs strax efter att vyn startat.
         QTimer.singleShot(2500, self._rescue_and_sort_originals)
+        # (beskod 43) USB-diskar byter bokstav: erbjud omkoppling av
+        # bevakade mappar när samma struktur hittats på ny rot.
+        QTimer.singleShot(4000, self._offer_drive_remap)
         self._log_status()
 
     # ══════════════════════════════════════════════════════════════════
@@ -4948,6 +4951,63 @@ class ScanImportView(QWidget):
                 )
         except Exception as exc:
             log.warning("open import folder: %s", exc)
+
+    def _offer_drive_remap(self) -> None:
+        """(beskod 43) Erbjud omkoppling när bevakad mapp flyttat.
+
+        Externa USB-diskar byter enhetsbokstav (E: ↔ Z:). För varje
+        bevakad rot som INTE finns försöker ui/drive_remap hitta
+        samma mappstruktur på montade enheter; träff → synlig
+        dialog med Koppla om (alla träffar tillämpas tillsammans).
+        Aldrig tyst, aldrig automatisk omkoppling utan ja.
+        """
+        watch = getattr(self, "_watch", None)
+        if watch is None or getattr(self, "_closing", False):
+            return
+        try:
+            from ui.drive_remap import find_remapped_folder
+
+            offers: list[tuple[str, str]] = []
+            for entry in (watch.folders or []):
+                if not isinstance(entry, dict):
+                    continue
+                old_path = str(entry.get("path", "") or "").strip()
+                if not old_path or Path(old_path).is_dir():
+                    continue
+                recorded = watch.recorded_paths_under(old_path)
+                new_path = find_remapped_folder(old_path, recorded)
+                if new_path:
+                    offers.append((old_path, new_path))
+            if not offers:
+                return
+            listing = "\n".join(f"{o}  →  {n}" for o, n in offers[:4])
+            answer = QMessageBox.question(
+                self,
+                tr("scan.remap_title"),
+                tr("scan.remap_question", listing=listing),
+                QMessageBox.Yes | QMessageBox.No,
+                QMessageBox.Yes,
+            )
+            if answer != QMessageBox.Yes:
+                return
+            done = 0
+            for old_path, new_path in offers:
+                if watch.remap_folder_root(old_path, new_path):
+                    done += 1
+            msg = tr("scan.remap_done", n=done)
+            try:
+                self._lbl_status.setText(msg)
+                host = self.window()
+                if host is not self and hasattr(host, "set_status"):
+                    host.set_status(msg, 8000)
+            except Exception:
+                pass
+            try:
+                self._scan_watch_now()
+            except Exception:
+                pass
+        except Exception as exc:
+            log.warning("drive remap: %s", exc)
 
     def _rescue_and_sort_originals(self) -> None:
         """(beskod 35) Registersortering utifrån JSON-filerna.

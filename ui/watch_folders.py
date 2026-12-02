@@ -1245,6 +1245,82 @@ class WatchManager(QObject):
                 best = root
         return best
 
+    def recorded_paths_under(self, root: str) -> list[str]:
+        """(beskod 43) Alla registrerade filvägar under en rot.
+
+        Parked + processed — grunden för remap-signaturen utan att
+        läsa den (möjligen bortkopplade) disken.
+        """
+        key = _norm_path_key(str(root or ""))
+        if not key:
+            return []
+        out: list[str] = []
+        for parked in self._config.get("parked", []):
+            p = str(parked.get("path", "") or "")
+            if p and _norm_path_key(p).startswith(key):
+                out.append(p)
+        for info in self._config.get("processed", {}).values():
+            p = str(info.get("path", "") or "")
+            if p and _norm_path_key(p).startswith(key):
+                out.append(p)
+        return out
+
+    def remap_folder_root(self, old_root: str, new_root: str) -> bool:
+        """(beskod 43) Koppla om bevakad rot till ny enhetsbokstav/mapp.
+
+        Uppdaterar bevakade mappar (även undermappar under roten),
+        parked- och processed-sökvägar; spara + watchers + signal.
+        Returnerar True när något ändrades.
+        """
+        old = _norm_path_key(str(old_root or ""))
+        new = _norm_path_key(str(new_root or ""))
+        if not old or not new or old == new:
+            return False
+        if not Path(new_root).is_dir():
+            return False
+
+        def swap(p: str) -> str:
+            k = _norm_path_key(p)
+            if k == old:
+                return str(Path(new_root))
+            if k.startswith(old + "/"):
+                return str(Path(new_root) / k[len(old) + 1:])
+            return ""
+
+        changed = False
+        for entry in self._config.get("folders", []):
+            if isinstance(entry, dict):
+                swapped = swap(str(entry.get("path", "") or ""))
+                if swapped:
+                    entry["path"] = swapped
+                    changed = True
+        for parked in self._config.get("parked", []):
+            swapped = swap(str(parked.get("path", "") or ""))
+            if swapped:
+                parked["path"] = swapped
+                parked["file"] = Path(swapped).name
+                changed = True
+        for info in self._config.get("processed", {}).values():
+            swapped = swap(str(info.get("path", "") or ""))
+            if swapped:
+                info["path"] = swapped
+                info["file"] = Path(swapped).name
+                changed = True
+        if not changed:
+            return False
+        self._refresh_processed_paths()
+        self._save()
+        self.changed.emit()
+        try:
+            self._rewatch()
+        except Exception:
+            pass
+        log.info(
+            "WATCH-REMAP: bevakad mapp kopplad om %s → %s",
+            old_root, new_root,
+        )
+        return True
+
     def rescue_file_into_supplier_folder(
         self, raw_path: str | Path, supplier: str,
     ) -> str:
