@@ -5049,6 +5049,39 @@ class ScanImportView(QWidget):
         watch = getattr(self, "_watch", None)
         if app is None or watch is None:
             return
+        # (beskod 50) FLYTTA ALLT redan nu: gamla versioners
+        # dubbletter/dubbletter/…-kedjor plattas ut vid start till
+        # EN mapp — <importmappen>/Arkiv/dubbletter — och registren
+        # synkas. Årssorteringen av betalda (nedan) gör resten.
+        try:
+            migrated = 0
+            for entry in list(getattr(watch, "folders", None) or []):
+                root_path = str(
+                    (entry or {}).get("path", "") or ""
+                ).strip()
+                if not root_path or not Path(root_path).is_dir():
+                    continue
+                try:
+                    from ui.duplicate_archive import (
+                        migrate_duplicate_folders,
+                    )
+                except ImportError:
+                    from duplicate_archive import (
+                        migrate_duplicate_folders,
+                    )
+                moves = migrate_duplicate_folders(root_path)
+                if moves:
+                    migrated += len(moves)
+                    sync = getattr(watch, "sync_moved_paths", None)
+                    if callable(sync):
+                        sync(moves)
+            if migrated:
+                log.info(
+                    "DUBB-FLYTT: %d dubbletter plattade ut till "
+                    "Arkiv/dubbletter", migrated,
+                )
+        except Exception as exc:
+            log.warning("dubblett-migrering: %s", exc)
         moved = year_sorted = errors = 0
         engines = (
             (getattr(app, "invoices", None), False),
@@ -8912,20 +8945,18 @@ class ScanImportView(QWidget):
         return path, True
 
     def _open_folder_row(self) -> None:
-        """(beskod 36) Öppnar vald importfakturas MAPP i filhanteraren."""
+        """(beskod 36/50) Öppnar vald importfakturas MAPP i filhanteraren.
+
+        Samma robusta kedja som knappen (beskod 47): os.startfile
+        (Windows, native) → openUrl → explorer/open/xdg-open →
+        varning. openUrl kan stranda tyst mot mappar på Windows —
+        därför aldrig enbart openUrl, och fönstret lyfts fram före
+        varje dialog (appen är alltid minimerad).
+        """
         path, ok = self._row_path_or_status()
         if not ok:
             return
-        try:
-            from PySide6.QtGui import QDesktopServices, QUrl
-
-            folder = Path(path).parent
-            QDesktopServices.openUrl(QUrl.fromLocalFile(str(folder)))
-            self._lbl_status.setText(
-                tr("scan.import_folder_opened", path=str(folder))
-            )
-        except Exception as exc:
-            log.warning("open folder %s: %s", path, exc)
+        self._open_import_folder()
 
     def _reveal_row_file(self) -> None:
         """(beskod 36) Markera filen i mappen (Explorer-välj)."""

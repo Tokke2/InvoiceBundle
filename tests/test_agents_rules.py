@@ -99,9 +99,8 @@ def test_proposal_docs_carry_no_stale_version_rows():
 
 
 def test_forslag_batch_2_delivered_with_fresh_ids():
-    """10-meddelanderegeln: batch 2 (26–35) + batch 3 (36–45) levererade,
-    batch 2 (26-35) + batch 3 (36-45) + batch 4 (46-55) levererade,
-    aldrig återbruk; nästa milstolpe 50."""
+    """10-meddelanderegeln: batch 2–6 levererade (26–75), aldrig
+    återbruk; nästa milstolpe 60, nästa lista ID 76–85."""
     import json
     batch = _read("docs/FORSLAG-BATCH-2.md")
     for pid in range(26, 36):
@@ -117,17 +116,21 @@ def test_forslag_batch_2_delivered_with_fresh_ids():
     b4 = _read("docs/FORSLAG-BATCH-4.md")
     for pid in range(46, 56):
         assert f"## {pid}." in b4, pid
-    # Batch 5 (beskod 40, milstolpe): ID 56-65 levererade —
-    # nästa milstolpe 50, nästa lista ID 66-75
+    # Batch 5 (beskod 40): ID 56-65 levererade
     b5 = _read("docs/FORSLAG-BATCH-5.md")
     for pid in range(56, 66):
         assert f"## {pid}." in b5, pid
-    assert status["next_milestone"] == 50
-    assert status["next_proposal_id"] == 66
-    assert status["next_batch_id"] == 6
-    assert len(status["used_proposal_ids"]) == 65
-    assert len(set(status["used_proposal_ids"])) == 65
-    assert status["batches_delivered"][-1]["batch"] == 5
+    # Batch 6 (beskod 50, milstolpe): ID 66-75 levererade —
+    # nästa milstolpe 60, nästa lista ID 76-85
+    b6 = _read("docs/FORSLAG-BATCH-6.md")
+    for pid in range(66, 76):
+        assert f"## {pid}." in b6, pid
+    assert status["next_milestone"] == 60
+    assert status["next_proposal_id"] == 76
+    assert status["next_batch_id"] == 7
+    assert len(status["used_proposal_ids"]) == 75
+    assert len(set(status["used_proposal_ids"])) == 75
+    assert status["batches_delivered"][-1]["batch"] == 6
 
 
 def test_new_rule_workflow_codified_in_rules_files():

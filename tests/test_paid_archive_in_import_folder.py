@@ -1,6 +1,6 @@
 """Appens egna arkivmappar ligger ALWAYS i importmappen (beskod 44).
 
-Regel: Arkiv/<år>/ och dubbletter/<år>/ ska skapas i samma mapp som
+Regel: Arkiv/<år>/ och Arkiv/dubbletter/ ska skapas i samma mapp som
 importmappen — oavsett vilken mapp det är ("går det att läsa så
 går det att skriva"). För filer i en bevakad mapp gäller bevakade
 mappens rot; för filer utanför gäller filens egen mapp (den de
@@ -80,23 +80,27 @@ def test_paid_already_in_arkiv_untouched_even_with_base(tmp_path):
 # ── Dubbletter: dubbletter/ i importmappens rot ──────────────────────
 
 
-def test_duplicate_uses_import_folder_root(tmp_path):
+def test_duplicate_uses_arkiv_dubbletter_in_import_root(tmp_path):
     base = tmp_path / "import"
     src = _mkfile(base / "under" / "kopia.pdf")
     out = archive_duplicate_copy(src, "2023-06-01", base_dir=base)
-    assert Path(out) == base / "dubbletter" / "2023" / "kopia.pdf"
+    # (beskod 50) EN mapp: Arkiv/dubbletter i importmappens rot
+    assert Path(out) == base / "Arkiv" / "dubbletter" / "kopia.pdf"
     assert not (base / "under" / "dubbletter").exists()
+    assert not (base / "dubbletter").exists()
 
 
-def test_duplicate_without_base_next_to_file(tmp_path):
+def test_duplicate_without_base_arkiv_next_to_file(tmp_path):
     src = _mkfile(tmp_path / "valda" / "kopia.pdf")
     out = archive_duplicate_copy(src, "2023-06-01")
-    assert Path(out) == tmp_path / "valda" / "dubbletter" / "2023" / "kopia.pdf"
+    assert Path(out) == (
+        tmp_path / "valda" / "Arkiv" / "dubbletter" / "kopia.pdf"
+    )
 
 
 def test_duplicate_already_archived_untouched_with_base(tmp_path):
     base = tmp_path / "import"
-    src = _mkfile(base / "dubbletter" / "2023" / "kopia.pdf")
+    src = _mkfile(base / "Arkiv" / "dubbletter" / "kopia.pdf")
     assert archive_duplicate_copy(src, "2023-06-01", base_dir=base) == str(src)
 
 

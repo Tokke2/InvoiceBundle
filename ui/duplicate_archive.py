@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import datetime
 import logging
+import os
 import shutil
 from pathlib import Path
 
@@ -147,6 +148,106 @@ def sort_paid_original_into_year_folder(
         return ""
 
 
+def _collision_free(target_dir: Path, name: str) -> Path:
+    """Namn utan krock: fil (2), fil (3) … — skriver aldrig över."""
+    dest = target_dir / name
+    counter = 2
+    while dest.exists():
+        dest = (
+            target_dir
+            / f"{Path(name).stem} ({counter}){Path(name).suffix}"
+        )
+        counter += 1
+    return dest
+
+
+_JUNK_DIRS = {"$recycle.bin", "system volume information"}
+
+
+def migrate_duplicate_folders(
+    root: Path | str, max_dirs: int = 600,
+) -> "list[tuple[str, str]]":
+    """(beskod 50) Rättar gammal kapsling — FLYTTA ALLT redan nu.
+
+    Gamla versioner skapade ``dubbletter/dubbletter/…``-kedjor och
+    ``dubbletter/<år>/``. Allt innehåll under alla dubbletter-mappar
+    i ``root`` flyttas till ``<root>/Arkiv/dubbletter/`` (EN nivå,
+    besked 50) och tomma mappar tas bort. Idempotent: filer i
+    målmappen rörs aldrig (den hoppas över); ett nytt anrop utan
+    gamla kedjor returnerar []. Bounded walk (max_dirs). Returnerar
+    [(gammal väg, ny väg), …] i flyttordning.
+    """
+    base = Path(root)
+    if not base.is_dir():
+        return []
+    target = base / PAID_ARCHIVE_FOLDER_NAME / DUPLICATE_FOLDER_NAME
+    target.mkdir(parents=True, exist_ok=True)
+    moves: "list[tuple[str, str]]" = []
+    seen: set[Path] = set()
+    dub_dirs: list[Path] = []
+    zone: set[Path] = set()  # inne i en dubbletter-subträd
+    stack: list[Path] = [base]
+    checked = 0
+    try:
+        target_resolved = target.resolve()
+    except OSError:
+        target_resolved = target
+    while stack and checked < max_dirs:
+        current = stack.pop(0)
+        try:
+            resolved = current.resolve()
+        except OSError:
+            continue
+        if resolved in seen or resolved == target_resolved:
+            continue
+        seen.add(resolved)
+        checked += 1
+        in_zone = resolved in zone
+        try:
+            for child in sorted(current.iterdir()):
+                if child.is_dir():
+                    try:
+                        child_resolved = child.resolve()
+                    except OSError:
+                        continue
+                    if child_resolved == target_resolved:
+                        continue
+                    if child.name.casefold() in _JUNK_DIRS:
+                        continue
+                    if child.name.casefold() == DUPLICATE_FOLDER_NAME:
+                        dub_dirs.append(child)
+                        zone.add(child_resolved)
+                        stack.append(child)
+                        continue
+                    if in_zone:
+                        # års-undermappar i gamla dubbletter-mappar
+                        zone.add(child_resolved)
+                    stack.append(child)
+                    continue
+                if in_zone:
+                    dest = _collision_free(target, child.name)
+                    try:
+                        shutil.move(str(child), str(dest))
+                    except OSError:
+                        continue
+                    moves.append((str(child), str(dest)))
+        except OSError:
+            continue
+    # Tommade mappar bort — djupast först så kedjor kollapsar.
+    for dub in sorted(dub_dirs, key=lambda p: len(p.parts), reverse=True):
+        if not dub.exists():
+            continue
+        try:
+            for sub, _dirs, _files in os.walk(str(dub), topdown=False):
+                try:
+                    Path(sub).rmdir()
+                except OSError:
+                    pass
+        except OSError:
+            continue
+    return moves
+
+
 def _inside_duplicate_folder(src: Path) -> bool:
     """Sant när filen redan ligger under en dubbletter/-mapp."""
     return any(
@@ -158,20 +259,21 @@ def archive_duplicate_copy(
     path: Path | str, invoice_date: str = "",
     base_dir: Path | str | None = None,
 ) -> str:
-    """Flyttar en dubblettkopia till ``dubbletter/<årsarkiv>/``.
+    """Flyttar en dubblettkopia till ``Arkiv/dubbletter/``.
 
-    Användarkrav (besked 25): EN dubbletter/-mapp per nivå, med
-    årsundermappar (``dubbletter/<fakturadatumets år>/``) — aldrig
-    kapslade ``dubbletter/dubbletter/…``. Ligger filen redan under
-    en dubbletter/-mapp görs INGEN ny flytt (den är redan arkiverad;
-    vägen returneras oförändrad) — därmed kan upprepade skannings-
-    rundor aldrig flytta den djupare. Året = fakturadatumets år
-    (fallback: filens ändringstid). Namnkrockar löses med
-    `` (2)``, `` (3)`` … så ingen fil någonsin skrivs över. Vid fel
-    stannar filen kvar och returneras "".
-    (beskod 44) Med ``base_dir`` (importmappens rot) skapas
-    dubbletter/ alltid i importmappen — oavsett vilken undermapp
-    kopian hittades i; utan ``base_dir`` används filens egen mapp.
+    Användarkrav (besked 50): EN enda mapp — ``Arkiv/dubbletter`` i
+    importmappens rot — INGA årsundermappar och ALDRIG kapslade
+    ``dubbletter/dubbletter/…`` (gamla versioner skapade den
+    kapslingen). Ligger filen redan under en dubbletter/-mapp görs
+    INGEN ny flytt (den är redan arkiverad; vägen returneras
+    oförändrad) — upprepade skanningsrundor flyttar den aldrig
+    djupare. Namnkrockar löses med `` (2)``, `` (3)`` … så ingen
+    fil någonsin skrivs över. Vid fel stannar filen kvar och
+    returneras "".
+    Med ``base_dir`` (importmappens rot, beskod 44) ligger mappen
+    alltid i importmappen; utan ``base_dir`` används filens egen
+    mapp (den den lästes från — går det att läsa så går det att
+    skriva).
     """
     src = Path(path)
     if _inside_duplicate_folder(src):
@@ -182,11 +284,10 @@ def archive_duplicate_copy(
         )
         return str(src)
     try:
-        year = paid_archive_year(invoice_date, src)
-        if not year.isdigit() or not 1900 <= int(year) <= 9999:
-            year = "okänt-år"
         base = Path(str(base_dir)) if base_dir else src.parent
-        dest_dir = base / DUPLICATE_FOLDER_NAME / year
+        # (beskod 50) EN enda mapp: Arkiv/dubbletter — inga års-
+        # undermappar (fakturadatum saknas ofta på kopior ändå).
+        dest_dir = base / PAID_ARCHIVE_FOLDER_NAME / DUPLICATE_FOLDER_NAME
         dest_dir.mkdir(parents=True, exist_ok=True)
         dest = dest_dir / src.name
         counter = 2

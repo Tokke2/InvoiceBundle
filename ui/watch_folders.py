@@ -1427,12 +1427,12 @@ class WatchManager(QObject):
     ) -> str:
         """Dubblettkopia → dubbletter/<årsarkiv>/ (aldrig import).
 
-        Besked 25: EN dubbletter/-mappnivå med årsundermappar;
-        en fil som redan ligger under dubbletter/ flyttas ALDRIG
-        djupare (ingen kapsling dubbletter/dubbletter/…).
-        Beskod 44: dubbletter/ skapas alltid i samma mapp som
-        importmappen (bevakade mappens rot) — oavsett vilken
-        undermapp kopian hittades i.
+        Besked 25: EN dubbletter/-mappnivå; en fil som redan ligger
+        under dubbletter/ flyttas ALDRIG djupare (ingen kapsling
+        dubbletter/dubbletter/…).
+        Beskod 50: dubbletter/ ligger som EN mapp — Arkiv/dubbletter
+        i importmappens rot (bevakade mappens rot) — inga
+        årsundermappar, oavsett vilken undermapp kopian hittades i.
         """
         base_dir = self.root_for_path(path) or None
         dest = archive_duplicate_copy(
@@ -1597,6 +1597,37 @@ class WatchManager(QObject):
         self._refresh_processed_paths()
         self._save()
         self.changed.emit()
+
+    def sync_moved_paths(
+        self, moves: "list[tuple[str, str]]",
+    ) -> int:
+        """(beskod 50) Uppdaterar processed/parkerade-vägar efter
+        dubblett-migreringen (gamla kedjor plattas ut till
+        Arkiv/dubbletter) så registren pekar på de nya platserna."""
+        if not moves:
+            return 0
+        mapping = {
+            _norm_path_key(str(old)): str(new)
+            for old, new in moves
+        }
+        updated = 0
+        for info in self._config.get("processed", {}).values():
+            key = _norm_path_key(str(info.get("path", "")))
+            if key in mapping:
+                info["path"] = mapping[key]
+                info["file"] = Path(mapping[key]).name
+                updated += 1
+        for parked in self._config.get("parked", []):
+            key = _norm_path_key(str(parked.get("path", "")))
+            if key in mapping:
+                parked["path"] = mapping[key]
+                parked["file"] = Path(mapping[key]).name
+                updated += 1
+        if updated:
+            self._refresh_processed_paths()
+            self._save()
+            self.changed.emit()
+        return updated
 
     def remove_parked(self, file_hash_value: str) -> None:
         self._config["parked"] = [

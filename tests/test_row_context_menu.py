@@ -52,10 +52,14 @@ def test_handlers_and_platform_reveal():
     assert '["open", "-R", str(p)]' in t
     # övriga plattformar: mappen via QDesktopServices
     assert "QDesktopServices.openUrl(QUrl.fromLocalFile(str(target)))" in t
-    # mappen öppnas direkt i _open_folder_row
-    assert (
-        "QDesktopServices.openUrl(QUrl.fromLocalFile(str(folder)))" in t
-    )
+    # (beskod 50) _open_folder_row kör samma robusta kedja som
+    # knappen (beskod 47): startfile -> openUrl -> explorer ->
+    # varning — aldrig enbart openUrl (strander tyst mot mappar).
+    row = t[t.index("def _open_folder_row"):t.index(
+        "def _reveal_row_file"
+    )]
+    assert "self._open_import_folder()" in row
+    assert "QDesktopServices.openUrl" not in row
 
 
 def test_i18n_keys_sv_en():
