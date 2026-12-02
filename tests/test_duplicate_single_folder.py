@@ -47,10 +47,11 @@ def test_nested_chain_flattened_into_single_folder(tmp_path):
     assert len(moves) == 1
     old, new = moves[0]
     assert Path(old) == f
-    assert Path(new) == tmp_path / "Arkiv" / "dubbletter" / "kopia.pdf"
+    # (beskod 51) direkt i importmappen — ingen Arkiv-parent
+    assert Path(new) == tmp_path / "dubbletter" / "kopia.pdf"
     assert Path(new).read_bytes() == b"innehall"
-    # hela kedjan kollapsad
-    assert not (tmp_path / "dubbletter").exists()
+    # hela kedjan kollapsad — målmappen finns, kapslingen inte
+    assert not (tmp_path / "dubbletter" / "dubbletter").exists()
 
 
 def test_year_subfolder_content_moved_and_dirs_removed(tmp_path):
@@ -58,10 +59,8 @@ def test_year_subfolder_content_moved_and_dirs_removed(tmp_path):
     moves = migrate_duplicate_folders(tmp_path)
     assert len(moves) == 1
     assert Path(moves[0][1]).name == "k.pdf"
-    assert Path(moves[0][1]).parent == (
-        tmp_path / "Arkiv" / "dubbletter"
-    )
-    assert not (tmp_path / "dubbletter").exists()
+    assert Path(moves[0][1]).parent == tmp_path / "dubbletter"
+    assert not (tmp_path / "dubbletter" / "2023").exists()
 
 
 def test_collisions_never_overwrite(tmp_path):
@@ -72,12 +71,13 @@ def test_collisions_never_overwrite(tmp_path):
     names = sorted(Path(new).name for _old, new in moves)
     assert names == ["k (2).pdf", "k.pdf"]
     # båda innehållet kvar
-    target = tmp_path / "Arkiv" / "dubbletter"
+    target = tmp_path / "dubbletter"
     assert len(list(target.iterdir())) == 2
 
 
 def test_migration_is_idempotent(tmp_path):
-    _mk(tmp_path / "dubbletter" / "k.pdf")
+    # fil i en KEDJA — filer direkt i målmappen är redan rätt
+    _mk(tmp_path / "dubbletter" / "dubbletter" / "k.pdf")
     first = migrate_duplicate_folders(tmp_path)
     assert len(first) == 1
     second = migrate_duplicate_folders(tmp_path)
@@ -85,9 +85,7 @@ def test_migration_is_idempotent(tmp_path):
     # målmappen rörs aldrig
     third = migrate_duplicate_folders(tmp_path)
     assert third == []
-    assert len(
-        list((tmp_path / "Arkiv" / "dubbletter").iterdir())
-    ) == 1
+    assert len(list((tmp_path / "dubbletter").iterdir())) == 1
 
 
 def test_unpaid_files_in_import_root_untouched(tmp_path):
@@ -96,8 +94,8 @@ def test_unpaid_files_in_import_root_untouched(tmp_path):
     assert migrate_duplicate_folders(tmp_path) == []
     assert (tmp_path / "original.pdf").is_file()
     assert (tmp_path / "undermapp" / "kvar.pdf").is_file()
-    assert not (tmp_path / "Arkiv" / "dubbletter").exists() or (
-        not any((tmp_path / "Arkiv" / "dubbletter").iterdir())
+    assert not (tmp_path / "dubbletter").exists() or (
+        not any((tmp_path / "dubbletter").iterdir())
     )
 
 

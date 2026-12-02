@@ -62,9 +62,10 @@ def test_backsort_kept_for_paid_only():
     assert 'd.lower() not in ("arkiv", DUPLICATE_FOLDER_NAME)' in w
 
 
-def test_paid_sort_never_nests_arkiv_folders(tmp_path):
-    """beskod 33: Betald-markering av fil som redan ligger i
-    Arkiv/<aar>/ skapar ALDRIG Arkiv/<aar>/Arkiv/<aar>/."""
+def test_paid_sort_lands_in_year_folder_and_lifts_arkiv(tmp_path):
+    """(beskod 51) ingen Arkiv-nivå: betalda direkt i
+    <mapp>/<aar>/; fil i gamla Arkiv/<aar>/ lyfts UT; redan-rätt
+    fil oforandrad (aldrig " (2)" pa sig sjalv)."""
     import sys
 
     sys.path.insert(0, str(PROJECT_DIR))
@@ -74,23 +75,32 @@ def test_paid_sort_never_nests_arkiv_folders(tmp_path):
 
     root = tmp_path / "importmappen"
     root.mkdir()
-    # 1) vanlig fil: flyttas till Arkiv/<aar>
+    # 1) vanlig fil: flyttas till <aar>/ direkt i rotmappen
     f = root / "faktura.pdf"
     f.write_bytes(b"%PDF")
     out = sort_paid_original_into_year_folder(f, "2023-06-16")
     assert out and Path(out).is_file()
-    assert Path(out) == root / "Arkiv" / "2023" / "faktura.pdf"
-    # 2) fil som redan ligger under Arkiv/: oforandrad
+    assert Path(out) == root / "2023" / "faktura.pdf"
+    # 2) redan i ratt arsmapp: oforandrad
     again = sort_paid_original_into_year_folder(out, "2023-06-16")
     assert again == str(out)
-    assert not (root / "Arkiv" / "2023" / "Arkiv").exists()
-    # 3) utan giltigt datum: fallback till filens mtime-ar (beskod 24)
-    g = root / "gammal.pdf"
+    assert sorted(p.name for p in (root / "2023").iterdir()) == [
+        "faktura.pdf",
+    ]
+    # 3) fil i gamla Arkiv/<aar>/ lyfts ut (beskod 51)
+    g = root / "Arkiv" / "2021" / "gammal.pdf"
+    g.parent.mkdir(parents=True)
     g.write_bytes(b"%PDF")
-    out3 = sort_paid_original_into_year_folder(g, "")
-    assert out3 and Path(out3).is_file()
-    assert Path(out3).parent.parent.name.lower() == "arkiv"
-    assert not (root / "Arkiv" / "Arkiv").exists()
+    out3 = sort_paid_original_into_year_folder(g, "2021-03-17")
+    assert out3 and Path(out3) == root / "2021" / "gammal.pdf"
+    # filen borta ur Arkiv (tomma mappar städas av migreringen)
+    assert not (root / "Arkiv" / "2021" / "gammal.pdf").exists()
+    # 4) utan giltigt datum: fallback till filens mtime-ar (beskod 24)
+    h = root / "h.pdf"
+    h.write_bytes(b"%PDF")
+    out4 = sort_paid_original_into_year_folder(h, "")
+    assert out4 and Path(out4).is_file()
+    assert Path(out4).parent.name.isdigit()
 
 
 def test_open_import_folder_button_and_handler():

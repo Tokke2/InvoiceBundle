@@ -1430,9 +1430,10 @@ class WatchManager(QObject):
         Besked 25: EN dubbletter/-mappnivå; en fil som redan ligger
         under dubbletter/ flyttas ALDRIG djupare (ingen kapsling
         dubbletter/dubbletter/…).
-        Beskod 50: dubbletter/ ligger som EN mapp — Arkiv/dubbletter
-        i importmappens rot (bevakade mappens rot) — inga
-        årsundermappar, oavsett vilken undermapp kopian hittades i.
+        Beskod 50/51: dubbletter/ ligger som EN mapp DIREKT i
+        importmappens rot (bevakade mappens rot) — inga
+        årsundermappar, ingen Arkiv-parent, oavsett vilken
+        undermapp kopian hittades i.
         """
         base_dir = self.root_for_path(path) or None
         dest = archive_duplicate_copy(

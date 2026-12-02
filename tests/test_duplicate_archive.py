@@ -38,10 +38,9 @@ def test_duplicate_moves_into_own_subfolder(tmp_path):
     dest = archive_duplicate_copy(original)
     assert dest, "flytten misslyckades"
     dest_path = Path(dest)
-    # (beskod 50) EN mapp: Arkiv/dubbletter — inga årsundermappar
+    # (beskod 51) EN mapp DIREKT i importmappen — ingen Arkiv-parent
     assert dest_path.parent.name == DUPLICATE_FOLDER_NAME
-    assert dest_path.parent.parent.name == "Arkiv"
-    assert dest_path.parent.parent.parent == tmp_path
+    assert dest_path.parent.parent == tmp_path
     assert not original.exists()
     assert dest_path.read_bytes() == b"duplikatinnehall"
 
@@ -72,8 +71,7 @@ def test_folder_is_created_when_missing(tmp_path):
     src.parent.mkdir(parents=True)
     src.write_text("x")
     dest = Path(archive_duplicate_copy(src))
-    assert dest.parent.parent == src.parent / "Arkiv"
-    assert dest.parent.name == "dubbletter"
+    assert dest.parent == src.parent / "dubbletter"
     assert dest.exists()
 
 
@@ -120,8 +118,10 @@ def test_paid_original_lands_in_year_folder_by_invoice_date(tmp_path):
     )
     assert dest, "flytten misslyckades"
     dest_path = Path(dest)
-    assert dest_path.parent == tmp_path / "Arkiv" / "2021"
+    # (beskod 51) års-mappen DIREKT i rotmappen — ingen Arkiv-nivå
+    assert dest_path.parent == tmp_path / "2021"
     assert not original.exists()
+    assert not (tmp_path / "Arkiv").exists()
     assert dest_path.read_bytes() == b"betalad"
 
 
@@ -153,10 +153,11 @@ def test_paid_original_collisions_never_overwrite(tmp_path):
         f = tmp_path / "samma.pdf"
         f.write_bytes(bytes([i]))
         paths.append(sort_paid_original_into_year_folder(f, "2020-01-01"))
-    folder = tmp_path / "Arkiv" / "2020"
+    folder = tmp_path / "2020"
     assert sorted(p.name for p in folder.iterdir()) == [
         "samma (2).pdf", "samma.pdf",
     ]
+    assert not (tmp_path / "Arkiv").exists()
 
 
 def test_mark_paid_flows_sort_the_original_by_year():
@@ -176,14 +177,15 @@ def test_mark_paid_flows_sort_the_original_by_year():
 # ── Ingen kapsling + årsundermapp (användarkrav, besked 25) ─────────
 
 
-def test_duplicates_go_to_single_arkiv_folder_not_nested(tmp_path):
+def test_duplicates_go_to_single_flat_folder_not_nested(tmp_path):
     f = tmp_path / "kopia.pdf"
     f.write_bytes(b"dup")
     dest = Path(archive_duplicate_copy(f, "2021-05-01"))
-    # (beskod 50) EN mapp Arkiv/dubbletter — inga årsundermappar,
-    # aldrig dubbletter/dubbletter
-    assert dest.parent == tmp_path / "Arkiv" / "dubbletter"
-    assert not (tmp_path / "Arkiv" / "dubbletter" / "2021").exists()
+    # (beskod 51) EN mapp dubbletter/ direkt i importmappen —
+    # inga årsundermappar, ingen Arkiv-parent, aldrig kapsling
+    assert dest.parent == tmp_path / "dubbletter"
+    assert not (tmp_path / "dubbletter" / "2021").exists()
+    assert not (tmp_path / "Arkiv").exists()
 
 
 def test_duplicate_already_in_folder_is_never_moved_deeper(tmp_path):
@@ -204,12 +206,9 @@ def test_duplicate_lands_in_flat_folder_without_year(tmp_path):
     f = tmp_path / "k.pdf"
     f.write_bytes(b"x")
     dest = Path(archive_duplicate_copy(f))
-    # (beskod 50) platt mapp — årtal används inte längre
+    # (beskod 51) platt mapp direkt i importmappen — inget årtal
     assert dest.parent.name == DUPLICATE_FOLDER_NAME
-    assert not dest.parent.parent.name.isdigit() or (
-        dest.parent.parent.name == "Arkiv"
-    )
-    assert dest.parent.parent.name == "Arkiv"
+    assert dest.parent.parent == tmp_path
 
 
 def test_scan_enumerations_skip_the_duplicate_folder():

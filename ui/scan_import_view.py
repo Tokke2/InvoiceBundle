@@ -5039,8 +5039,8 @@ class ScanImportView(QWidget):
            leverantörens importmapp) flyttas det dit — när en
            bevakad mapp finns för leverantören.
         B) Poster som ligger som Betalda/Arkiverade i JSON-filerna
-           får originalen årssorterade (Arkiv/<fakturadatumets
-           år>/ bredvid filen, beskod 24) — samma flöde som vid
+           får originalen årssorterade (<importmappen>/<år>/ —
+           ingen Arkiv-nivå, beskod 51) — samma flöde som vid
            Betald-markering.
         Varje post hanteras separat: fel stoppar aldrig (loggas),
         redan-rätt filer röras aldrig.
@@ -5049,39 +5049,86 @@ class ScanImportView(QWidget):
         watch = getattr(self, "_watch", None)
         if app is None or watch is None:
             return
-        # (beskod 50) FLYTTA ALLT redan nu: gamla versioners
-        # dubbletter/dubbletter/…-kedjor plattas ut vid start till
-        # EN mapp — <importmappen>/Arkiv/dubbletter — och registren
-        # synkas. Årssorteringen av betalda (nedan) gör resten.
+        # (beskod 50/51) FLYTTA ALLT redan nu: gamla Arkiv/-nivån
+        # lyfts UT (betalda → <importmappen>/<år>/, dubbletter →
+        # <importmappen>/dubbletter/) och gamla
+        # dubbletter/dubbletter/…-kedjor plattas ut — registren
+        # (processed/parkerade + fakturabilagor) synkas i samma
+        # vända. Idempotent: rätt konfiguration gör inget.
         try:
-            migrated = 0
+            all_moves = []
+            try:
+                from ui.duplicate_archive import (
+                    lift_arkiv_folder,
+                    migrate_duplicate_folders,
+                )
+            except ImportError:
+                from duplicate_archive import (
+                    lift_arkiv_folder,
+                    migrate_duplicate_folders,
+                )
             for entry in list(getattr(watch, "folders", None) or []):
                 root_path = str(
                     (entry or {}).get("path", "") or ""
                 ).strip()
                 if not root_path or not Path(root_path).is_dir():
                     continue
+                all_moves.extend(lift_arkiv_folder(root_path))
+                all_moves.extend(migrate_duplicate_folders(root_path))
+            if all_moves:
+                sync = getattr(watch, "sync_moved_paths", None)
+                if callable(sync):
+                    sync(all_moves)
                 try:
-                    from ui.duplicate_archive import (
-                        migrate_duplicate_folders,
+                    from ui.watch_folders import (
+                        _norm_path_key as _npk,
                     )
                 except ImportError:
-                    from duplicate_archive import (
-                        migrate_duplicate_folders,
+                    _npk = lambda value: str(value or "").casefold()
+                mapping = {
+                    _npk(old): str(new) for old, new in all_moves
+                }
+                relocated = 0
+                if mapping:
+                    relocate = getattr(
+                        app, "relocate_invoice_attachment", None
                     )
-                moves = migrate_duplicate_folders(root_path)
-                if moves:
-                    migrated += len(moves)
-                    sync = getattr(watch, "sync_moved_paths", None)
-                    if callable(sync):
-                        sync(moves)
-            if migrated:
+                    for engine in (
+                        getattr(app, "invoices", None),
+                        getattr(app, "_archive", None),
+                    ):
+                        all_fn = getattr(engine, "all", None)
+                        if not callable(all_fn):
+                            continue
+                        try:
+                            records = all_fn()
+                        except Exception:
+                            continue
+                        for rec in records:
+                            att = str(
+                                (rec or {}).get("attachment", "") or ""
+                            ).strip()
+                            rid = str(
+                                (rec or {}).get("id", "") or ""
+                            ).strip()
+                            new_path = (
+                                mapping.get(_npk(att)) if att else None
+                            )
+                            if not new_path or not rid:
+                                continue
+                            if callable(relocate):
+                                try:
+                                    if relocate(rid, new_path):
+                                        relocated += 1
+                                except Exception:
+                                    pass
                 log.info(
-                    "DUBB-FLYTT: %d dubbletter plattade ut till "
-                    "Arkiv/dubbletter", migrated,
+                    "DUBB-FLYTT: %d filer ur gamla Arkiv-/dubblett-"
+                    "kedjor, %d registerposter följde med",
+                    len(all_moves), relocated,
                 )
         except Exception as exc:
-            log.warning("dubblett-migrering: %s", exc)
+            log.warning("arkiv-/dubblett-migrering: %s", exc)
         moved = year_sorted = errors = 0
         engines = (
             (getattr(app, "invoices", None), False),

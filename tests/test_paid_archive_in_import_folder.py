@@ -1,12 +1,11 @@
-"""Appens egna arkivmappar ligger ALWAYS i importmappen (beskod 44).
+"""Appens egna mappar ligger ALWAYS direkt i importmappen (beskod 51).
 
-Regel: Arkiv/<år>/ och Arkiv/dubbletter/ ska skapas i samma mapp som
-importmappen — oavsett vilken mapp det är ("går det att läsa så
-går det att skriva"). För filer i en bevakad mapp gäller bevakade
-mappens rot; för filer utanför gäller filens egen mapp (den de
-lästes från). Tidigare lades Arkiv/ bredvid originalfilen — en
-betald fil i importmappens årsmapp hamnade i
-<importmapp>/<år>/Arkiv/<år>/ (nästlat) — det är borta.
+Regel: års-mappar (<år>/) för betalda original och dubbletter/
+ska skapas DIREKT i samma mapp som importmappen — INGEN Arkiv-
+nivå — oavsett vilken mapp det är ("går det att läsa så går det
+att skriva"). För filer i en bevakad mapp gäller bevakade mappens
+rot; för filer utanför gäller filens egen mapp (den de lästes
+från). Gamla Arkiv/-nivåer lyfts UT (beskod 51 + migrationen).
 
 ui/duplicate_archive är Qt-fri → FUNKTIONELLA tester; kopplingarna
 låses med text-kontrakt (Qt-filer kan inte importeras i sandboxen).
@@ -32,18 +31,18 @@ def _mkfile(p: Path) -> Path:
     return p
 
 
-# ── Betald-arkivering: Arkiv/ i importmappens rot ────────────────────
+# ── Betald-arkivering: <år>/ direkt i importmappens rot ──────────────
 
 
-def test_paid_uses_import_folder_root_not_nested(tmp_path):
+def test_paid_uses_year_folder_directly_in_import_root(tmp_path):
     base = tmp_path / "import"
-    src = _mkfile(base / "2021" / "f.pdf")
+    src = _mkfile(base / "under" / "f.pdf")
     out = sort_paid_original_into_year_folder(
         src, "2021-03-17", base_dir=base
     )
-    assert Path(out) == base / "Arkiv" / "2021" / "f.pdf"
-    # ALDRIG nästlat inne i årsmappen (det gamla felet):
-    assert not (base / "2021" / "Arkiv").exists()
+    assert Path(out) == base / "2021" / "f.pdf"
+    # (beskod 51) INGEN Arkiv-mapp:
+    assert not (base / "Arkiv").exists()
 
 
 def test_paid_subfolder_file_goes_to_import_root(tmp_path):
@@ -52,55 +51,70 @@ def test_paid_subfolder_file_goes_to_import_root(tmp_path):
     out = sort_paid_original_into_year_folder(
         src, "2022-01-05", base_dir=base
     )
-    assert Path(out) == base / "Arkiv" / "2022" / "f.pdf"
+    assert Path(out) == base / "2022" / "f.pdf"
     assert not (base / "undermapp" / "Arkiv").exists()
 
 
 def test_paid_without_import_folder_next_to_file(tmp_path):
     src = _mkfile(tmp_path / "valda" / "f.pdf")
     out = sort_paid_original_into_year_folder(src, "2020-02-02")
-    assert Path(out) == tmp_path / "valda" / "Arkiv" / "2020" / "f.pdf"
+    assert Path(out) == tmp_path / "valda" / "2020" / "f.pdf"
+    assert not (tmp_path / "valda" / "Arkiv").exists()
 
 
-def test_paid_without_base_lifts_out_of_year_folder(tmp_path):
+def test_paid_already_in_year_folder_untouched(tmp_path):
     src = _mkfile(tmp_path / "valda" / "2021" / "f.pdf")
     out = sort_paid_original_into_year_folder(src, "2021-03-17")
-    assert Path(out) == tmp_path / "valda" / "Arkiv" / "2021" / "f.pdf"
-    assert not (tmp_path / "valda" / "2021" / "Arkiv").exists()
+    # redan rätt: ingen flytt, ingen " (2)" på sig själv
+    assert out == str(src)
+    assert sorted(
+        p.name for p in (tmp_path / "valda" / "2021").iterdir()
+    ) == ["f.pdf"]
 
 
-def test_paid_already_in_arkiv_untouched_even_with_base(tmp_path):
+def test_paid_lifts_out_of_old_arkiv(tmp_path):
     base = tmp_path / "import"
     src = _mkfile(base / "Arkiv" / "2021" / "f.pdf")
-    assert sort_paid_original_into_year_folder(
+    out = sort_paid_original_into_year_folder(
         src, "2021-03-17", base_dir=base
-    ) == str(src)
+    )
+    # (beskod 51) Arkiv-nivån lyfts UT:
+    assert Path(out) == base / "2021" / "f.pdf"
+    assert not (base / "Arkiv" / "2021" / "f.pdf").exists()
 
 
-# ── Dubbletter: dubbletter/ i importmappens rot ──────────────────────
+def test_paid_lifts_out_of_arkiv_without_base(tmp_path):
+    src = _mkfile(tmp_path / "valda" / "Arkiv" / "2020" / "f.pdf")
+    out = sort_paid_original_into_year_folder(src, "2020-02-02")
+    assert Path(out) == tmp_path / "valda" / "2020" / "f.pdf"
+    # filen borta ur Arkiv (tomma mappar städas av migreringen)
+    assert not (tmp_path / "valda" / "Arkiv" / "2020" / "f.pdf").exists()
 
 
-def test_duplicate_uses_arkiv_dubbletter_in_import_root(tmp_path):
+# ── Dubbletter: dubbletter/ direkt i importmappens rot ───────────────
+
+
+def test_duplicate_uses_dubbletter_directly_in_import_root(tmp_path):
     base = tmp_path / "import"
     src = _mkfile(base / "under" / "kopia.pdf")
     out = archive_duplicate_copy(src, "2023-06-01", base_dir=base)
-    # (beskod 50) EN mapp: Arkiv/dubbletter i importmappens rot
-    assert Path(out) == base / "Arkiv" / "dubbletter" / "kopia.pdf"
+    # (beskod 51) EN mapp direkt i importmappens rot:
+    assert Path(out) == base / "dubbletter" / "kopia.pdf"
     assert not (base / "under" / "dubbletter").exists()
-    assert not (base / "dubbletter").exists()
+    assert not (base / "Arkiv").exists()
 
 
-def test_duplicate_without_base_arkiv_next_to_file(tmp_path):
+def test_duplicate_without_base_next_to_file(tmp_path):
     src = _mkfile(tmp_path / "valda" / "kopia.pdf")
     out = archive_duplicate_copy(src, "2023-06-01")
     assert Path(out) == (
-        tmp_path / "valda" / "Arkiv" / "dubbletter" / "kopia.pdf"
+        tmp_path / "valda" / "dubbletter" / "kopia.pdf"
     )
 
 
 def test_duplicate_already_archived_untouched_with_base(tmp_path):
     base = tmp_path / "import"
-    src = _mkfile(base / "Arkiv" / "dubbletter" / "kopia.pdf")
+    src = _mkfile(base / "dubbletter" / "kopia.pdf")
     assert archive_duplicate_copy(src, "2023-06-01", base_dir=base) == str(src)
 
 
