@@ -1129,6 +1129,29 @@ class WatchManager(QObject):
             self._save()
             self.changed.emit()
 
+    def root_for_path(self, raw_path: str | Path) -> str:
+        """(beskod 44) Längsta bevakad rot som innehåller sökvägen.
+
+        Returnerar "" utanför alla bevakade mappar. Appens egna
+        arkivmappar (Arkiv/, dubbletter/) ska alltid skapas i samma
+        mapp som importmappen — går det att läsa så går det att
+        skriva — så roten används som base_dir vid arkivering.
+        """
+        source_key = _norm_path_key(str(Path(str(raw_path or ""))))
+        best_root = ""
+        best_len = -1
+        for folder in self._config.get("folders", []):
+            root = Path(str(folder.get("path", "") or ""))
+            root_key = _norm_path_key(str(root))
+            if not root_key:
+                continue
+            if source_key == root_key or source_key.startswith(
+                root_key + "/"
+            ):
+                if len(root_key) > best_len:
+                    best_root, best_len = str(root), len(root_key)
+        return best_root
+
     def archive_processed_file(
         self, raw_path: str | Path, invoice_date: str = "",
     ) -> str:
@@ -1405,8 +1428,14 @@ class WatchManager(QObject):
         Besked 25: EN dubbletter/-mappnivå med årsundermappar;
         en fil som redan ligger under dubbletter/ flyttas ALDRIG
         djupare (ingen kapsling dubbletter/dubbletter/…).
+        Beskod 44: dubbletter/ skapas alltid i samma mapp som
+        importmappen (bevakade mappens rot) — oavsett vilken
+        undermapp kopian hittades i.
         """
-        dest = archive_duplicate_copy(path, invoice_date)
+        base_dir = self.root_for_path(path) or None
+        dest = archive_duplicate_copy(
+            path, invoice_date, base_dir=base_dir
+        )
         if dest and _norm_path_key(dest) != _norm_path_key(str(path)):
             log.info(
                 "SCAN_WATCH: %s är en dubblett — arkiverad i %s",

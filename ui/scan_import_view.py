@@ -2820,6 +2820,17 @@ class ScanImportView(QWidget):
                 learning_provider=self._get_match_learning,
                 parent=self,
             )
+            # (beskod 44) Betald-arkiveringen (app._sort_paid_original)
+            # behöver veta var importmappen är: Arkiv/<år>/ och
+            # dubbletter/ ska alltid skapas i samma mapp som
+            # importmappen — går det att läsa så går det att skriva.
+            if self._app is not None:
+                try:
+                    self._app.watched_root_lookup = (
+                        self._watch.root_for_path
+                    )
+                except Exception:
+                    pass
             # Parkerade filer samlas och meddelas i EN dialog
             # per skanningsomgång — otolkbara fakturor ska
             # aldrig försvinna tyst i parkeringen.

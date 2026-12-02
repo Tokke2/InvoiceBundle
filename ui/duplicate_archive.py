@@ -95,9 +95,17 @@ def find_moved_original(
 
 def sort_paid_original_into_year_folder(
     path: Path | str, invoice_date: str = "",
+    base_dir: Path | str | None = None,
 ) -> str:
     """Flyttar en betald fakturas original till ``Arkiv/<år>/``.
 
+    (beskod 44) Arkiv-mappen skapas ALLTID i samma mapp som
+    importmappen: tillhör filen en bevakad mapp skickas roten in
+    som ``base_dir`` och originalen hamnar i
+    ``<importmappen>/Arkiv/<år>/`` — aldrig nästlat inne i en
+    årsmapp. Utan ``base_dir`` används filens egen mapp (lyfts ett
+    steg om filen redan ligger i en 4-siffrig årsmapp) — mappen
+    filen lästes från går också att skriva till.
     Ligger filen redan under en Arkiv/-mapp görs ingen ny flytt
     (beskod 33: aldrig nästlade årsmappar). Året = fakturadatumets
     år (fallback: filens ändringstid).
@@ -118,7 +126,10 @@ def sort_paid_original_into_year_folder(
     if not year.isdigit() or not 1900 <= int(year) <= 9999:
         return ""
     try:
-        dest_dir = src.parent / PAID_ARCHIVE_FOLDER_NAME / year
+        base = Path(str(base_dir)) if base_dir else src.parent
+        if base_dir is None and base.name.isdigit() and len(base.name) == 4:
+            base = base.parent  # Arkiv aldrig nästlat i en årsmapp
+        dest_dir = base / PAID_ARCHIVE_FOLDER_NAME / year
         dest_dir.mkdir(parents=True, exist_ok=True)
         dest = dest_dir / src.name
         counter = 2
@@ -190,6 +201,7 @@ def _inside_duplicate_folder(src: Path) -> bool:
 
 def archive_duplicate_copy(
     path: Path | str, invoice_date: str = "",
+    base_dir: Path | str | None = None,
 ) -> str:
     """Flyttar en dubblettkopia till ``dubbletter/<årsarkiv>/``.
 
@@ -202,6 +214,9 @@ def archive_duplicate_copy(
     (fallback: filens ändringstid). Namnkrockar löses med
     `` (2)``, `` (3)`` … så ingen fil någonsin skrivs över. Vid fel
     stannar filen kvar och returneras "".
+    (beskod 44) Med ``base_dir`` (importmappens rot) skapas
+    dubbletter/ alltid i importmappen — oavsett vilken undermapp
+    kopian hittades i; utan ``base_dir`` används filens egen mapp.
     """
     src = Path(path)
     if _inside_duplicate_folder(src):
@@ -215,7 +230,8 @@ def archive_duplicate_copy(
         year = paid_archive_year(invoice_date, src)
         if not year.isdigit() or not 1900 <= int(year) <= 9999:
             year = "okänt-år"
-        dest_dir = src.parent / DUPLICATE_FOLDER_NAME / year
+        base = Path(str(base_dir)) if base_dir else src.parent
+        dest_dir = base / DUPLICATE_FOLDER_NAME / year
         dest_dir.mkdir(parents=True, exist_ok=True)
         dest = dest_dir / src.name
         counter = 2

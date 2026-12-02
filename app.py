@@ -3420,10 +3420,11 @@ class InvoiceEngine:
         self, rid: str, rec: dict, *, archived: bool = False,
     ) -> None:
         """Betalda fakturors original årssorteras efter
-        fakturadatumets år (användarkrav, besked 24):
-        Arkiv/<YYYY>/ bredvid filen. Fel får aldrig stoppa
-        markeringen — bilagevägen uppdateras i registret (med
-        återställning om den inte kan sparas)."""
+        fakturadatumets år (användarkrav, besked 24): Arkiv/<YYYY>/
+        i samma mapp som importmappen (beskod 44 — bevakad rot via
+        watched_root_lookup; annars filens egen mapp). Fel får
+        aldrig stoppa markeringen — bilagevägen uppdateras i
+        registret (med återställning om den inte kan sparas)."""
         if _sort_paid_fn is None or not isinstance(rec, dict):
             return
         att = str(rec.get("attachment", "") or "").strip()
@@ -3432,8 +3433,18 @@ class InvoiceEngine:
         src = Path(att)
         if not src.is_file():
             return
+        # (beskod 44) Arkiv/ ska ligga i samma mapp som
+        # importmappen — roten tas från bevakade mappar.
+        lookup = getattr(self, "watched_root_lookup", None)
+        base_dir = ""
+        if callable(lookup):
+            try:
+                base_dir = str(lookup(src) or "")
+            except Exception as exc:
+                log.warning("watched_root_lookup %s: %s", src, exc)
         new_path = _sort_paid_fn(
-            src, str(rec.get("date", "") or "")
+            src, str(rec.get("date", "") or ""),
+            base_dir=base_dir or None,
         )
         if not new_path:
             return
