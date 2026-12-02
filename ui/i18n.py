@@ -76,6 +76,15 @@ _STRINGS: dict[str, dict[str, str]] = {
     "history.all_suppliers": {"sv": "Alla leverantörer", "en": "All suppliers"},
     "history.count": {"sv": "Poster: {shown} av {total}  ·  Betalt totalt: {sum}", "en": "Entries: {shown} of {total}  ·  Total paid: {sum}"},
     "history.open_folder": {"sv": "📂 Öppna arkivmappen (data/betalda)", "en": "📂 Open archive folder (data/betalda)"},
+    "history.report_btn": {"sv": "📊  Årsrapport", "en": "📊  Yearly report"},
+    "history.report_title": {"sv": "Årsrapport per leverantör", "en": "Yearly report per supplier"},
+    "history.report_hint": {"sv": "Klicka på en rad — Historik filtreras på den leverantören och året.", "en": "Click a row — History is filtered by that supplier and year."},
+    "history.report_year_chip": {"sv": "År {year} ✕", "en": "Year {year} ✕"},
+    "history.report_col_supplier": {"sv": "Leverantör", "en": "Supplier"},
+    "history.report_col_year": {"sv": "År", "en": "Year"},
+    "history.report_col_count": {"sv": "Antal", "en": "Count"},
+    "history.report_col_amount": {"sv": "Belopp", "en": "Amount"},
+    "history.report_total": {"sv": "Totalt: {n} fakturor · {amount}", "en": "Total: {n} invoices · {amount}"},
     "history.empty": {"sv": "Inga exporterade/betalda fakturor ännu — de hamnar här efter första exporten.", "en": "No exported/paid invoices yet — they appear here after the first export."},
 
     # ── Menyer ───────────────────────────────────────────────────────

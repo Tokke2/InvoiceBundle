@@ -24,6 +24,7 @@ from PySide6.QtCore import QSize, Qt
 from PySide6.QtWidgets import (
     QBoxLayout,
     QComboBox,
+    QDialog,
     QHBoxLayout,
     QHeaderView,
     QLabel,
@@ -40,6 +41,13 @@ try:
     from ui.i18n import tr, tr_list
 except ImportError:  # fristående körning av filen
     from i18n import tr, tr_list  # type: ignore[no-redef]
+
+try:  # (förslag 66, beskod 52) Qt-fri årsrapport per leverantör
+    from ui.yearly_report import build_yearly_report, record_year
+except ImportError:  # fristående körning av filen
+    from yearly_report import (  # type: ignore[no-redef]
+        build_yearly_report, record_year,
+    )
 
 try:
     from ui.design import ICON_HEADER_PX, app_icon_pixmap, header_font
@@ -110,15 +118,20 @@ _SEARCH_FIELDS = (
 
 
 def filter_history(
-    records: list[dict], query: str = "", supplier: str = ""
+    records: list[dict], query: str = "", supplier: str = "",
+    year: str = "",
 ) -> list[dict]:
-    """Filtrerar arkivposter (fritext + leverantör). Ren funktion
-    — testbar utan Qt."""
+    """Filtrerar arkivposter (fritext + leverantör + år). Ren
+    funktion — testbar utan Qt. Året matchas mot betalningsdatum
+    (fallback fakturadatum) via record_year (beskod 52)."""
     q = str(query or "").strip().lower()
     sup = str(supplier or "").strip().lower()
+    yr = str(year or "").strip()
     out: list[dict] = []
     for r in records or []:
         if sup and str(r.get("supplier", "")).strip().lower() != sup:
+            continue
+        if yr and record_year(r) != yr:
             continue
         if q and not any(
             q in str(r.get(k, "")).lower() for k in _SEARCH_FIELDS
@@ -147,6 +160,7 @@ class HistoryView(QWidget):
         self._app = app
         self._records: list[dict] = []
         self._current_theme: dict = {}
+        self._report_year: str = ""  # (beskod 52) aktiv årsfiltrering
 
         root = QVBoxLayout(self)
         root.setContentsMargins(16, 14, 16, 12)
@@ -201,6 +215,18 @@ class HistoryView(QWidget):
         bind_icon(self._btn_folder, "folder", size=15)
         self._btn_folder.clicked.connect(self._open_archive_folder)
         controls_row.addWidget(self._btn_folder)
+        # (förslag 66, beskod 52) årsrapport per leverantör
+        self._btn_report = QPushButton(tr("history.report_btn"))
+        self._btn_report.setMinimumHeight(36)
+        bind_icon(self._btn_report, "invoices", size=15)
+        self._btn_report.clicked.connect(self._open_yearly_report)
+        controls_row.addWidget(self._btn_report)
+        self._btn_report_year = QPushButton("")
+        self._btn_report_year.setMinimumHeight(36)
+        self._btn_report_year.setObjectName("ReportYearChip")
+        self._btn_report_year.clicked.connect(self._clear_report_year)
+        self._btn_report_year.setVisible(False)
+        controls_row.addWidget(self._btn_report_year)
         row.addLayout(controls_row)
         root.addLayout(row)
 
@@ -260,8 +286,10 @@ class HistoryView(QWidget):
             self._records,
             query=self._search.text(),
             supplier=supplier,
+            year=self._report_year,
         )
         self._populate(rows)
+        self._update_report_year_chip()
         self._lbl_count.setText(
             tr(
                 "history.count",
@@ -531,6 +559,47 @@ class HistoryView(QWidget):
                 self._table.setColumnWidth(idx, w)
             header.blockSignals(False)
 
+    # ── Årsrapport (förslag 66, beskod 52) ─────────────────────────
+
+    def _open_yearly_report(self) -> None:
+        """Öppnar årsrapporten (antal + belopp per leverantör och
+        år, byggd Qt-fritt ur arkivet). Klick på en rad filtrerar
+        Historik på den leverantören + året."""
+        records = self._fetch()
+        dlg = YearlyReportDialog(self, records)
+        dlg.exec()
+        if dlg.picked:
+            supplier, year = dlg.picked
+            self._apply_report_pick(supplier, year)
+
+    def _apply_report_pick(self, supplier: str, year: str) -> None:
+        """Filtrerar Historik på rapportradens leverantör + år."""
+        self._report_year = str(year or "")
+        combo = self._supplier_filter
+        idx = combo.findData(str(supplier or ""))
+        combo.blockSignals(True)
+        combo.setCurrentIndex(max(idx, 0))
+        combo.blockSignals(False)
+        self.refresh()
+
+    def _clear_report_year(self) -> None:
+        """Nollställer årsfiltreringen från rapporten."""
+        self._report_year = ""
+        self.refresh()
+
+    def _update_report_year_chip(self) -> None:
+        try:
+            if self._report_year:
+                self._btn_report_year.setText(tr(
+                    "history.report_year_chip",
+                    year=self._report_year,
+                ))
+                self._btn_report_year.setVisible(True)
+            else:
+                self._btn_report_year.setVisible(False)
+        except Exception:
+            pass
+
     def retranslate(self) -> None:
         """Uppdaterar texter efter språkbyte."""
         self._lbl_title.setText(tr("history.title"))
@@ -540,6 +609,7 @@ class HistoryView(QWidget):
             theme=getattr(self, "_current_theme", None) or None,
         )
         self._btn_folder.setText(tr("history.open_folder"))
+        self._btn_report.setText(tr("history.report_btn"))
         self._lbl_empty.setText(tr("history.empty"))
         headers = tr_list("invoices.columns")
         self._table.setHorizontalHeaderLabels(
@@ -569,3 +639,91 @@ class HistoryView(QWidget):
             open_folder(str(folder))
         except Exception as exc:
             log.warning("history open folder: %s", exc)
+
+
+class YearlyReportDialog(QDialog):
+    """(förslag 66, beskod 52) Årsrapport per leverantör.
+
+    Tabell: Leverantör | År | Antal | Belopp — byggd Qt-fritt via
+    build_yearly_report. Klick på en rad väljer leverantör + år
+    (Historik filtreras då) och stänger dialogen. Lokal data, ingen
+    grafikmotor — bara summering.
+    """
+
+    def __init__(self, parent, records: list | None = None):
+        super().__init__(parent)
+        self.picked: tuple[str, str] | None = None
+        self.setWindowTitle(tr("history.report_title"))
+        root = QVBoxLayout(self)
+        root.setContentsMargins(14, 12, 14, 12)
+        root.setSpacing(8)
+        hint = QLabel(tr("history.report_hint"))
+        hint.setWordWrap(True)
+        hint.setProperty("muted", True)
+        hint.setStyleSheet("background:transparent;")
+        root.addWidget(hint)
+
+        report = build_yearly_report(records or [])
+        rows = report["rows"]
+        self._table = QTableWidget(len(rows), 4)
+        self._table.setHorizontalHeaderLabels([
+            tr("history.report_col_supplier"),
+            tr("history.report_col_year"),
+            tr("history.report_col_count"),
+            tr("history.report_col_amount"),
+        ])
+        self._table.verticalHeader().setVisible(False)
+        self._table.setEditTriggers(
+            QTableWidget.EditTrigger.NoEditTriggers
+        )
+        self._table.setSelectionBehavior(
+            QTableWidget.SelectionBehavior.SelectRows
+        )
+        self._table.setAlternatingRowColors(True)
+        self._table.setShowGrid(False)
+        for row_idx, row in enumerate(rows):
+            values = (
+                row["supplier"], row["year"],
+                str(row["count"]),
+                fmt_amount(row["amount"]),
+            )
+            for col_idx, value in enumerate(values):
+                item = QTableWidgetItem(str(value))
+                self._table.setItem(row_idx, col_idx, item)
+        self._table.horizontalHeader().setStretchLastSection(True)
+        self._table.resizeColumnsToContents()
+        self._table.cellClicked.connect(self._pick_row)
+        root.addWidget(self._table, stretch=1)
+
+        grand = report["grand"]
+        self._lbl_total = QLabel(
+            tr(
+                "history.report_total",
+                n=grand["count"],
+                amount=fmt_amount(grand["amount"]),
+            )
+        )
+        self._lbl_total.setObjectName("CountChip")
+        root.addWidget(self._lbl_total)
+
+        btn_row = QHBoxLayout()
+        btn_row.addStretch(1)
+        btn_close = QPushButton(f"✖  {tr('common.close')}")
+        btn_close.clicked.connect(self.reject)
+        btn_row.addWidget(btn_close)
+        root.addLayout(btn_row)
+        try:
+            from ui.design import fit_dialog_to_screen
+
+            fit_dialog_to_screen(self, 640, 520)
+        except Exception:
+            self.resize(640, 520)
+
+    def _pick_row(self, row: int, _col: int) -> None:
+        try:
+            supplier = self._table.item(row, 0).text()
+            year = self._table.item(row, 1).text()
+        except AttributeError:
+            return
+        self.picked = (supplier, year)
+        self.accept()
