@@ -4824,16 +4824,33 @@ class ScanImportView(QWidget):
             return " ".join(filter(None, (correction_note, note)))
         return note
 
+    def _bring_window_to_front(self) -> None:
+        """(beskod 47) Appen är alltid minimerad — dialoger från
+        knappen kan annars dyka upp BAKOM andra fönster och knappen
+        känns död. Normalisera + lyft fönstret först."""
+        try:
+            host = self.window()
+            if host.isMinimized():
+                host.showNormal()
+            host.raise_()
+            host.activateWindow()
+        except Exception:
+            pass
+
     def _open_import_folder(self) -> None:
-        """(beskod 33/40) Öppnar importmappen i filhanteraren.
+        """(beskod 33/40/47) Öppnar importmappen i filhanteraren.
 
         Vald rads originalmapp vinner, annars första bevakad mapp
         SOM FINNS. Bevakade sökvägar som inte längre existerar
         (t.ex. bytt enhetsbokstav) listas i en SYNLIG dialog —
-        aldrig en tyst statusrad. openUrl-fail faller tillbaka
-        till explorer på Windows; fortfarande fel → varning.
+        aldrig en tyst statusrad. Öppningskedja: os.startfile
+        (Windows, native) → QDesktopServices.openUrl → explorer/
+        open/xdg-open → fortfarande fel → varning. Fönstret lyfts
+        fram före varje dialog så inget hamnar bakom.
         """
         try:
+            import os
+            import subprocess
             import sys
 
             from PySide6.QtGui import QDesktopServices, QUrl
@@ -4864,6 +4881,7 @@ class ScanImportView(QWidget):
                     missing.append(p)
             if not target:
                 # SYNLIG dialog — knappen får aldrig kännas död.
+                self._bring_window_to_front()
                 if missing:
                     QMessageBox.information(
                         self,
@@ -4882,20 +4900,37 @@ class ScanImportView(QWidget):
                         tr("scan.import_folder_none_hint"),
                     )
                 return
-            ok = QDesktopServices.openUrl(
-                QUrl.fromLocalFile(str(Path(target)))
-            )
-            if not ok and sys.platform.startswith("win"):
+            opened = False
+            if sys.platform.startswith("win"):
                 try:
-                    import subprocess
-
-                    subprocess.Popen(["explorer", str(Path(target))])
-                    ok = True
+                    os.startfile(str(Path(target)))
+                    opened = True
                 except Exception as exc:
-                    log.warning(
-                        "explorer-fallback %s: %s", target, exc
-                    )
-            if ok:
+                    log.warning("startfile %s: %s", target, exc)
+            if not opened:
+                opened = bool(QDesktopServices.openUrl(
+                    QUrl.fromLocalFile(str(Path(target)))
+                ))
+            if not opened and sys.platform.startswith("win"):
+                try:
+                    subprocess.Popen(["explorer", str(Path(target))])
+                    opened = True
+                except Exception as exc:
+                    log.warning("explorer-fallback %s: %s", target, exc)
+            if not opened and sys.platform == "darwin":
+                try:
+                    subprocess.Popen(["open", str(Path(target))])
+                    opened = True
+                except Exception as exc:
+                    log.warning("open-fallback %s: %s", target, exc)
+            if not opened and sys.platform.startswith("linux"):
+                try:
+                    subprocess.Popen(["xdg-open", str(Path(target))])
+                    opened = True
+                except Exception as exc:
+                    log.warning("xdg-open-fallback %s: %s", target, exc)
+            if opened:
+                log.info("IMPORTMAPP: öppnad %s", target)
                 msg = tr("scan.import_folder_opened", path=str(target))
                 try:
                     self._lbl_status.setText(msg)
@@ -4905,6 +4940,7 @@ class ScanImportView(QWidget):
                 except Exception:
                     pass
             else:
+                self._bring_window_to_front()
                 QMessageBox.warning(
                     self,
                     tr("scan.no_import_folder"),
