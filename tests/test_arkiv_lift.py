@@ -124,7 +124,9 @@ def test_sweep_lifts_arkiv_and_relocates_records():
     assert "relocate_invoice_attachment" in t
     assert "sync_moved_paths" in t
     assert "DUBB-FLYTT" in t
-    assert "ingen Arkiv-nivå, beskod 51" in t
+    # (beskod 56/57) migreringen lever i fas 1 av det chunkade svepet
+    assert "beskod 50/51/56" in t
+    assert "gamla Arkiv-/dubblett-kedjor" in t
 
 
 def test_changed_files_still_compile():

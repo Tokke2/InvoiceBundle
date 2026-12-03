@@ -87,8 +87,8 @@ def test_sweep_covers_main_and_archive_registers():
     # betalda i JSON-filerna årssorteras (beskod 24-flödet)
     assert 'if status in ("Betald", "Arkiverad"):' in t
     assert "app._sort_paid_original(" in t
-    # fel stoppar aldrig — per post
-    assert "errors += 1" in t
+    # fel stoppar aldrig — per post (beskod 57: stats-räknare i chunk)
+    assert 'stats["errors"] += 1' in t
 
 
 def test_sweep_runs_soon_after_view_start():

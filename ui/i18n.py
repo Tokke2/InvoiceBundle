@@ -162,6 +162,8 @@ _STRINGS: dict[str, dict[str, str]] = {
     "settings.export_pick": {"sv": "Välj mapp…", "en": "Choose folder…"},
     "settings.export_open": {"sv": "Öppna", "en": "Open"},
     "settings.export_saved": {"sv": "Exportmapp sparad: {path}", "en": "Export folder saved: {path}"},
+    "sweep.running": {"sv": "📦 Arkivsvep startar — vid första körningen efter uppdatering kan det ta en stund", "en": "📦 Archive sweep starting — the first run after an update may take a while"},
+    "sweep.done": {"sv": "📦 Arkivsvep klart — {n} betalda flyttade till Klara/<leverantör>/<år>", "en": "📦 Archive sweep done — {n} paid moved to Klara/<supplier>/<year>"},
     "settings.donate_text": {"sv": "Programmet är gratis och utan reklam. En donation hjälper utveckling och underhåll — men appen fungerar exakt lika bra utan.", "en": "The app is free with no ads. A donation helps development and maintenance — but the app works exactly the same without one."},
     "settings.donate_open": {"sv": "💖  Donationsalternativ …", "en": "💖  Donation options …"},
     "settings.note": {"sv": "Övriga inställningar (tema, autostart, stäng till tray, visa/dölj flikar, logga varje tryck/TRACE, töm cache vid avslut) finns i menyerna ovan. Alla data lagras lokalt i JSON-filer i appmappen.", "en": "Other settings (theme, autostart, close to tray, show/hide tabs, TRACE logging, clear cache on exit) are in the menus above. All data is stored locally in JSON files in the app folder."},

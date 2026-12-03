@@ -5032,6 +5032,8 @@ class ScanImportView(QWidget):
         except Exception as exc:
             log.warning("drive remap: %s", exc)
 
+    SWEEP_RECORDS_PER_CHUNK = 25  # (beskod 57) poster per GUI-chunk
+
     def _rescue_and_sort_originals(self) -> None:
         """(beskod 35) Registersortering utifrån JSON-filerna.
 
@@ -5039,35 +5041,110 @@ class ScanImportView(QWidget):
            leverantörens importmapp) flyttas det dit — när en
            bevakad mapp finns för leverantören.
         B) Poster som ligger som Betalda/Arkiverade i JSON-filerna
-           får originalen årssorterade (<importmappen>/<år>/ —
-           ingen Arkiv-nivå, beskod 51) — samma flöde som vid
-           Betald-markering.
-        Varje post hanteras separat: fel stoppar aldrig (loggas),
-        redan-rätt filer röras aldrig.
+           får originalen årsarkiverade PER LEVERANTÖR:
+           <exportmappen>/Klara/<leverantör>/<år>/ (beskod 56) —
+           samma flöde som vid Betald-markering.
+
+        (beskod 57) Svepet körs i SMÅ CHUNKER via QTimer (samma
+        mönster som parkerade-insert): första körningen efter en
+        uppdatering kan flytta TUSENTALS filer och låsa fönstret
+        när allt gjordes i ett enda svep på GUI-tråden. Varje
+        chunk lämnar tillbaka kontrollen till händelseloopen så
+        fönstret alltid ritar om och svarar. Fas 1 = migrering
+        (Arkiv-lyft + dubbletter till Klara/dubbletter), fas 2 =
+        arbetslista, fas 3 = registerloopen i chunker om
+        SWEEP_RECORDS_PER_CHUNK, fas 4 = städning av tomma
+        årsmappar, fas 5 = slutlogg. Varje post hanteras separat:
+        fel stoppar aldrig (loggas), redan-rätt filer röras
+        aldrig; idempotent — rätt konfiguration gör inget.
         """
         app = getattr(self, "_app", None)
         watch = getattr(self, "_watch", None)
         if app is None or watch is None:
             return
-        # (beskod 50/51) FLYTTA ALLT redan nu: gamla Arkiv/-nivån
-        # lyfts UT (betalda → <importmappen>/<år>/, dubbletter →
-        # <importmappen>/dubbletter/) och gamla
-        # dubbletter/dubbletter/…-kedjor plattas ut — registren
-        # (processed/parkerade + fakturabilagor) synkas i samma
-        # vända. Idempotent: rätt konfiguration gör inget.
+        if getattr(self, "_sweep_running", False):
+            return  # (beskod 57) redan igång — aldrig dubbelt svep
+        self._sweep_running = True
+        self._sweep_app = app
+        self._sweep_watch = watch
+        self._sweep_stats = {"moved": 0, "year_sorted": 0, "errors": 0}
+        self._sweep_work = []
+        self._sweep_cursor = 0
+        self._sweep_last_report = 0
+        self._sweep_phase = 0
+        try:
+            log.info(
+                "REGISTER-SORT: arkivsvep startar (första körningen "
+                "efter uppdatering kan ta en stund — fönstret förblir "
+                "aktivt)"
+            )
+            self._sweep_status(tr("sweep.running"))
+        except Exception:
+            pass
+        QTimer.singleShot(0, self._sweep_step)
+
+    def _sweep_status(self, msg: str) -> None:
+        """Statusrad (om huvudfönstret finns) — aldrig kritiskt."""
+        try:
+            w = self.window()
+            if hasattr(w, "set_status"):
+                w.set_status(msg, 6000)
+        except Exception:
+            pass
+
+    def _sweep_step(self) -> None:
+        """Kör EN chunk av arkivsvepet och lämnar tillbaka
+        kontrollen till händelseloopen (beskod 57 — GUI:t låser
+        aldrig, även när tusentals filer ska flyttas)."""
+        app = getattr(self, "_sweep_app", None)
+        watch = getattr(self, "_sweep_watch", None)
+        if app is None or watch is None:
+            self._sweep_running = False
+            return
+        try:
+            if self._sweep_phase == 0:
+                self._sweep_phase_migrate(app, watch)
+                self._sweep_phase = 1
+            elif self._sweep_phase == 1:
+                self._sweep_phase_prepare(app)
+                self._sweep_phase = 2
+            elif self._sweep_phase == 2:
+                self._sweep_phase_records(app)
+                if self._sweep_cursor < len(self._sweep_work):
+                    QTimer.singleShot(0, self._sweep_step)
+                    return
+                self._sweep_phase = 3
+            elif self._sweep_phase == 3:
+                self._sweep_phase_cleanup(watch)
+                self._sweep_phase = 4
+            else:
+                self._sweep_finish()
+                return
+        except Exception as exc:
+            log.warning(
+                "arkivsvep fas %s: %s", self._sweep_phase, exc,
+            )
+            self._sweep_phase += 1
+        QTimer.singleShot(0, self._sweep_step)
+
+    def _sweep_phase_migrate(self, app, watch) -> None:
+        """Fas 1 (beskod 50/51/56): gamla Arkiv-/dubblett-kedjor
+        plattas ut — betalda ur Arkiv, dubbletter till
+        <exportmappen>/Klara/dubbletter/ via target_dir; registren
+        (processed/parkerade + fakturabilagor) synkas i samma
+        vända. Bunden (max 600 kataloger per hjälp) så fasen
+        aldrig tar slut på filer."""
         try:
             all_moves = []
             try:
                 from ui.duplicate_archive import (
                     lift_arkiv_folder,
                     migrate_duplicate_folders,
-                    remove_empty_year_folders,
                 )
             except ImportError:
                 from duplicate_archive import (
                     lift_arkiv_folder,
                     migrate_duplicate_folders,
-                    remove_empty_year_folders,
                 )
             # (beskod 56) dubbletter hamnar i EN mapp i exportmappen:
             # <exportmappen>/Klara/dubbletter/ — gamla kedjor plattas
@@ -5143,7 +5220,12 @@ class ScanImportView(QWidget):
                 )
         except Exception as exc:
             log.warning("arkiv-/dubblett-migrering: %s", exc)
-        moved = year_sorted = errors = 0
+
+    def _sweep_phase_prepare(self, app) -> None:
+        """Fas 2: bygg arbetslistan (in-memory). Själva fil-
+        kontakterna görs per chunk i fas 3 så GUI:t hinner rita
+        mellan dem (beskod 57)."""
+        self._sweep_work = []
         engines = (
             (getattr(app, "invoices", None), False),
             (getattr(app, "_archive", None), True),
@@ -5164,57 +5246,99 @@ class ScanImportView(QWidget):
                 att = str(rec.get("attachment", "") or "").strip()
                 if not rid or not att:
                     continue
-                try:
-                    src = Path(att)
-                    if not src.is_file():
-                        continue
-                    supplier = str(rec.get("supplier", "") or "").strip()
-                    status = str(rec.get("status", "") or "").strip()
-                    # (beskod 55) KLARA (Betald/Arkiverad) återbryts
-                    # ALDRIG till importmappen — de tillhör Klara-
-                    # arkivet i exportmappen (sorteras nedan).
-                    folder = (
-                        watch.watched_folder_for_supplier(supplier)
-                        if status not in ("Betald", "Arkiverad")
-                        else None
-                    )
-                    if folder is not None:
-                        try:
-                            under = src.resolve().is_relative_to(
-                                folder.resolve()
-                            )
-                        except Exception:
-                            under = False
-                        if not under:
-                            new_path = (
-                                watch.rescue_file_into_supplier_folder(
-                                    src, supplier
-                                )
-                            )
-                            if new_path and Path(new_path) != src:
-                                if app.relocate_invoice_attachment(
-                                    rid, new_path
-                                ):
-                                    rec["attachment"] = new_path
-                                    moved += 1
-                    status = str(rec.get("status", "") or "").strip()
-                    if status in ("Betald", "Arkiverad"):
-                        before = str(rec.get("attachment", "") or "")
-                        app._sort_paid_original(
-                            rid, rec, archived=archived
+                self._sweep_work.append((engine, rid, rec, archived))
+        log.info(
+            "REGISTER-SORT: %d registerposter att gå igenom",
+            len(self._sweep_work),
+        )
+
+    def _sweep_phase_records(self, app) -> None:
+        """Fas 3: SWEEP_RECORDS_PER_CHUNK poster per chunk —
+        is_file/move/registeruppdatering, sedan paus så
+        händelseloopen hinner rita om (beskod 57)."""
+        watch = self._sweep_watch
+        stats = self._sweep_stats
+        end = min(
+            self._sweep_cursor + self.SWEEP_RECORDS_PER_CHUNK,
+            len(self._sweep_work),
+        )
+        for engine, rid, rec, archived in (
+            self._sweep_work[self._sweep_cursor:end]
+        ):
+            att = str(rec.get("attachment", "") or "").strip()
+            try:
+                src = Path(att)
+                if not src.is_file():
+                    continue
+                supplier = str(rec.get("supplier", "") or "").strip()
+                status = str(rec.get("status", "") or "").strip()
+                # (beskod 55) KLARA (Betald/Arkiverad) återbryts
+                # ALDRIG till importmappen — de tillhör Klara-
+                # arkivet i exportmappen (sorteras nedan).
+                folder = (
+                    watch.watched_folder_for_supplier(supplier)
+                    if status not in ("Betald", "Arkiverad")
+                    else None
+                )
+                if folder is not None:
+                    try:
+                        under = src.resolve().is_relative_to(
+                            folder.resolve()
                         )
-                        fresh = engine.get(rid) or {}
-                        if str(fresh.get("attachment", "") or "") != before:
-                            year_sorted += 1
-                except Exception as exc:
-                    errors += 1
-                    log.debug(
-                        "REGISTER-SORT: hoppar över %s (%s): %s",
-                        rid, att, exc,
+                    except Exception:
+                        under = False
+                    if not under:
+                        new_path = (
+                            watch.rescue_file_into_supplier_folder(
+                                src, supplier
+                            )
+                        )
+                        if new_path and Path(new_path) != src:
+                            if app.relocate_invoice_attachment(
+                                rid, new_path
+                            ):
+                                rec["attachment"] = new_path
+                                stats["moved"] += 1
+                status = str(rec.get("status", "") or "").strip()
+                if status in ("Betald", "Arkiverad"):
+                    before = str(rec.get("attachment", "") or "")
+                    app._sort_paid_original(
+                        rid, rec, archived=archived
                     )
-        # (beskod 56) tomma årsmappar i importmappen städas bort —
-        # klara filer bor nu i Klara-arkivet i exportmappen
-        # (per leverantör); lösa obetalda ligger kvar i roten.
+                    fresh = engine.get(rid) or {}
+                    if str(fresh.get("attachment", "") or "") != before:
+                        stats["year_sorted"] += 1
+            except Exception as exc:
+                stats["errors"] += 1
+                log.debug(
+                    "REGISTER-SORT: hoppar över %s (%s): %s",
+                    rid, att, exc,
+                )
+        self._sweep_cursor = end
+        if (
+            end < len(self._sweep_work)
+            and end >= self._sweep_last_report + 250
+        ):
+            self._sweep_last_report = end
+            log.info(
+                "REGISTER-SORT: %d/%d poster hanterade (%d betalda "
+                "flyttade, %d fel) — fortsätter i bakgrunden",
+                end, len(self._sweep_work),
+                stats["year_sorted"], stats["errors"],
+            )
+
+    def _sweep_phase_cleanup(self, watch) -> None:
+        """Fas 4 (beskod 56): tomma årsmappar i importmappen städas
+        bort — klara filer bor nu i Klara-arkivet i exportmappen
+        (per leverantör); lösa obetalda ligger kvar i roten."""
+        try:
+            from ui.duplicate_archive import (
+                remove_empty_year_folders,
+            )
+        except ImportError:
+            from duplicate_archive import (
+                remove_empty_year_folders,
+            )
         try:
             cleaned_dirs = 0
             for entry in list(getattr(watch, "folders", None) or []):
@@ -5231,12 +5355,29 @@ class ScanImportView(QWidget):
                 )
         except Exception as exc:
             log.warning("årsmapp-städning: %s", exc)
-        if moved or year_sorted or errors:
+
+    def _sweep_finish(self) -> None:
+        """Fas 5: slutlogg + status (beskod 57)."""
+        stats = self._sweep_stats
+        if stats["moved"] or stats["year_sorted"] or stats["errors"]:
             log.info(
                 "REGISTER-SORT: %d original flyttade till importmapp, "
                 "%d betalda årssorterade, %d fel",
-                moved, year_sorted, errors,
+                stats["moved"], stats["year_sorted"], stats["errors"],
             )
+        log.info(
+            "REGISTER-SORT: arkivsvep klart — %d betalda flyttade "
+            "till Klara/<leverantör>/<år>",
+            stats["year_sorted"],
+        )
+        try:
+            self._sweep_status(tr(
+                "sweep.done", n=stats["year_sorted"]
+            ))
+        except Exception:
+            pass
+        self._sweep_running = False
+        self._sweep_work = []
 
     def _ensure_verified_template_from_row(
         self, row: dict, supplier: str,

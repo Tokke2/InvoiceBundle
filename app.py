@@ -4883,6 +4883,11 @@ class FakturaApp:
     def set_setting(self, key: str, value: Any) -> None:
         self.settings.set(key, value)
         if key == "export_path":
+            # (beskod 57) ny mapp → cacherna måste om
+            self._export_dir_cache = None
+            self._export_dir_ready = False
+            self._export_fail_until = 0.0
+            self._klara_dup_cache = ""
             self._apply_export_base()
 
     # ── Exportmapp (beskod 55/56 — valbar i Inställningar) ──────────
@@ -4890,7 +4895,11 @@ class FakturaApp:
     def export_dir(self) -> Path:
         """Exportmappen: settings["export_path"] (valfri mapp, t.ex.
         på USB-disken) eller <appmappen>/exports som standard.
-        Skapas vid behov; ogiltig inställning → standard."""
+        (beskod 57) CACHAD: mkdir sker EN gång per val — inte per
+        fil — så ett långsamt/nerkoplat disk-jobb aldrig blockar
+        svepet. Ogiltig/nerkopplad mapp → standard, med 60
+        sekunders minne så att ett dött disk-jobb inte prickas
+        om och om igen per fil."""
         value = str(
             self.settings.get("export_path", "") or ""
         ).strip()
@@ -4898,31 +4907,55 @@ class FakturaApp:
             p = Path(value)
             if not p.is_absolute():
                 p = BASE_DIR / p
+            if (
+                getattr(self, "_export_dir_cache", None) is not None
+                and str(getattr(self, "_export_dir_cache")) == str(p)
+                and getattr(self, "_export_dir_ready", False)
+            ):
+                return self._export_dir_cache
+            now = time.monotonic()
+            if now < getattr(self, "_export_fail_until", 0.0):
+                return confine_under("exports", None)
             try:
                 p.mkdir(parents=True, exist_ok=True)
+                self._export_dir_cache = p
+                self._export_dir_ready = True
+                self._export_fail_until = 0.0
                 return p
             except OSError as exc:
-                log.warning(
-                    "EXPORT_PATH oanvändbar (%s): %s → standard",
-                    value, exc,
-                )
+                if now >= getattr(self, "_export_fail_until", 0.0):
+                    log.warning(
+                        "EXPORT_PATH oanvändbar (%s): %s → standard",
+                        value, exc,
+                    )
+                self._export_fail_until = now + 60.0
         return confine_under("exports", None)
 
     def klara_duplicates_dir(self) -> str:
         """(beskod 56) Dubblett-mappen: <exportmappen>/Klara/
         dubbletter — EN mapp för alla dubbletter. "" vid fel
-        (uppringaren faller tillbaka till bevakad rot)."""
+        (uppringaren faller tillbaka till bevakad rot).
+        (beskod 57) CACHAD — skapas EN gång, inte per fil."""
+        cached = getattr(self, "_klara_dup_cache", "")
+        if cached:
+            return cached
         try:
             d = self.export_dir() / "Klara" / "dubbletter"
             d.mkdir(parents=True, exist_ok=True)
-            return str(d)
+            self._klara_dup_cache = str(d)
+            return self._klara_dup_cache
         except OSError as exc:
             log.warning("Klara/dubbletter: %s", exc)
             return ""
 
     def _apply_export_base(self) -> None:
         """Synkar PDF-exportens basmapp (ui.invoices_helpers) med
-        settings["export_path"] — beskod 56: valbar i Inställningar."""
+        settings["export_path"] — beskod 56: valbar i Inställningar.
+        (beskod 57) nollställer mapp-cacherna vid start/byte."""
+        self._export_dir_cache = None
+        self._export_dir_ready = False
+        self._export_fail_until = 0.0
+        self._klara_dup_cache = ""
         if _set_export_base is None:
             return
         value = str(
