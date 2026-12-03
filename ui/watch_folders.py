@@ -1435,7 +1435,20 @@ class WatchManager(QObject):
         app.klara_duplicates_dir) — inga årsundermappar, ingen
         Arkiv-parent, oavsett vilken undermapp kopian hittades i;
         fallback bevakad rot när exportmappen inte kan användas.
+        (beskod 58) SPÄRR: ingen exportmapp vald → dubbletten
+        lämnas ORÖRD (inget flyttas alls förrän mapp valts).
         """
+        chosen_fn = getattr(self._app, "export_dir_chosen", None)
+        if callable(chosen_fn):
+            try:
+                if not chosen_fn():
+                    log.debug(
+                        "SCAN_WATCH: ingen exportmapp vald — "
+                        "dubbletten %s lämnas orörd", path,
+                    )
+                    return ""
+            except Exception:
+                pass
         base_dir = ""
         lookup = getattr(self._app, "klara_duplicates_dir", None)
         if callable(lookup):
@@ -1461,8 +1474,22 @@ class WatchManager(QObject):
         """Back-sort only an exact registered attachment, never a
         duplicate copy. (beskod 45) Endast BETALDA original
         (Betald/Arkiverad i huvudregistret) — obetalda lämnas
-        OSORTERADE på plats i importmappen. Målet är Arkiv/<år>/ i
-        importmappens rot (beskod 44), aldrig <importmapp>/<år>/."""
+        OSORTERADE på plats i importmappen. Målet (beskod 56/58)
+        är Klara/<leverantör>/<år>/ i VALD exportmapp — aldrig
+        <importmapp>/<år>/. (beskod 58) SPÄRR: ingen exportmapp
+        vald → originalet lämnas ORÖRT (inga flyttar, inga
+        frågor) förrän mappen valts i Inställningar."""
+        chosen_fn = getattr(self._app, "export_dir_chosen", None)
+        if callable(chosen_fn):
+            try:
+                if not chosen_fn():
+                    log.debug(
+                        "SCAN_WATCH: ingen exportmapp vald — "
+                        "originalet %s lämnas orörd", path,
+                    )
+                    return str(path)
+            except Exception:
+                pass
         source_key = _norm_path_key(str(path))
         supplier = str(parsed.get("supplier", "") or "").strip().casefold()
         number = str(parsed.get("invoice_number", "") or "").strip().casefold()
@@ -1524,11 +1551,22 @@ class WatchManager(QObject):
                             "SCAN_WATCH: could not ask for an archive year "
                             "for %s: %s", path, prompt_exc,
                         )
-            # (beskod 45) betalda → Arkiv/<år>/ i importmappens rot
-            # (beskod 44) — aldrig längre <importmapp>/<år>/.
+            # (beskod 45/56/58) betalda → Klara/<leverantör>/<år>/
+            # i VALD exportmapp — aldrig längre Arkiv/<år>/ eller
+            # <importmapp>/<år>/; fallback bevakad rot när appen
+            # inte kan leverera Klara-basen.
+            base_dir = ""
+            klara_fn = getattr(self._app, "klara_supplier_dir", None)
+            if callable(klara_fn):
+                try:
+                    base_dir = str(klara_fn(str(
+                        invoice.get("supplier", "") or ""
+                    ).strip()) or "")
+                except Exception as exc:
+                    log.warning("klara_supplier_dir: %s", exc)
             archived = sort_paid_original_into_year_folder(
                 path, archive_date,
-                base_dir=self.root_for_path(path) or None,
+                base_dir=base_dir or self.root_for_path(path) or None,
             )
             if not archived or _norm_path_key(archived) == source_key:
                 return str(path)

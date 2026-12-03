@@ -499,6 +499,16 @@ def confine_under(root_name: str, value: Any) -> Path:
     return candidate
 
 
+def export_path_chosen(value: Any) -> bool:
+    """(beskod 58) True först när användaren VALT exportmapp i
+    Inställningar. Tom/standard ("exports") räknas som EJ vald —
+    och då flyttas ingenting (betalda + dubbletter stannar)."""
+    raw = str(value or "").strip()
+    return bool(raw) and raw != DEFAULT_SETTINGS.get(
+        "export_path", "exports"
+    )
+
+
 def confine_export_file(path: str | Path) -> Path:
     """
     En exportfil får bara skapas under exports/.
@@ -3450,6 +3460,13 @@ class InvoiceEngine:
         src = Path(att)
         if not src.is_file():
             return
+        # (beskod 58) SPÄRR: INGET flyttas förrän en exportmapp är
+        # vald i Inställningar — betalda stannar där de ligger.
+        if not self.export_dir_chosen():
+            log.debug(
+                "Klara: ingen exportmapp vald — %s stannar orörd", src,
+            )
+            return
         # (beskod 55/56) ALLA KLARA (Betald/Arkiverad) original
         # samlas i EN mapp — årsarkiverade PER LEVERANTÖR:
         # <exportmappen>/Klara/<leverantör>/<år>/ — oavsett vilken
@@ -3457,16 +3474,8 @@ class InvoiceEngine:
         # (beskod 51) om exportmappen inte kan användas.
         base_dir = ""
         try:
-            supplier_name = str(
-                rec.get("supplier", "") or ""
-            ).strip()
-            folder = (
-                _supplier_folder(supplier_name)
-                if _supplier_folder is not None
-                else "Okänd leverantör"
-            )
-            base_dir = str(
-                self.export_dir() / "Klara" / folder
+            base_dir = self.klara_supplier_dir(
+                str(rec.get("supplier", "") or "")
             )
         except Exception as exc:
             log.warning("Klara-bas kunde inte byggas: %s", exc)
@@ -3519,8 +3528,10 @@ class InvoiceEngine:
         leverantörsfilen (data/betalda/) sker först vid export
         (då med status Betald via mark_exported_paid). Markera
         betald ensam flyttar alltså aldrig posten ur
-        huvudregistret. Originalbilagan årssorteras dock direkt
-        (Arkiv/<fakturadatumets år>/) enligt användarkrav."""
+        huvudregistret. Originalbilagan flyttas till
+        Klara/<leverantör>/<år>/ (beskod 56) FÖRST när en
+        exportmapp är vald i Inställningar (beskod 58) — annars
+        stannar den kvar orörd."""
         date = payment_date or datetime.date.today().isoformat()
         count = 0
         for rid in ids:
@@ -4892,6 +4903,33 @@ class FakturaApp:
 
     # ── Exportmapp (beskod 55/56 — valbar i Inställningar) ──────────
 
+    def export_dir_chosen(self) -> bool:
+        """(beskod 58) True först när användaren valt exportmapp i
+        Inställningar — förrän dess flyttas INGET (betalda +
+        dubbletter stannar där de ligger)."""
+        return export_path_chosen(self.settings.get("export_path", ""))
+
+    def klara_supplier_dir(self, supplier_name: str) -> str:
+        """(beskod 56/58) Klara-basen för EN leverantör:
+        <exportmappen>/Klara/<leverantör>. "" när ingen exportmapp
+        är vald (beskod 58) eller mappen inte kan skapas —
+        uppringaren faller isåfall tillbaka till bevakad rot."""
+        if not self.export_dir_chosen():
+            return ""
+        try:
+            supplier_name = str(supplier_name or "").strip()
+            folder = (
+                _supplier_folder(supplier_name)
+                if _supplier_folder is not None
+                else "Okänd leverantör"
+            )
+            d = self.export_dir() / "Klara" / folder
+            d.mkdir(parents=True, exist_ok=True)
+            return str(d)
+        except OSError as exc:
+            log.warning("Klara/<leverantör>: %s", exc)
+            return ""
+
     def export_dir(self) -> Path:
         """Exportmappen: settings["export_path"] (valfri mapp, t.ex.
         på USB-disken) eller <appmappen>/exports som standard.
@@ -4935,7 +4973,11 @@ class FakturaApp:
         """(beskod 56) Dubblett-mappen: <exportmappen>/Klara/
         dubbletter — EN mapp för alla dubbletter. "" vid fel
         (uppringaren faller tillbaka till bevakad rot).
-        (beskod 57) CACHAD — skapas EN gång, inte per fil."""
+        (beskod 57) CACHAD — skapas EN gång, inte per fil.
+        (beskod 58) "" när ingen exportmapp är vald — inget
+        flyttas alls förrän användaren valt mapp."""
+        if not self.export_dir_chosen():
+            return ""
         cached = getattr(self, "_klara_dup_cache", "")
         if cached:
             return cached

@@ -56,7 +56,7 @@ def test_no_archive_at_match():
 def test_backsort_kept_for_paid_only():
     w = _src(WATCH)
     assert '"Betald", "Arkiverad"' in w
-    assert "base_dir=self.root_for_path(path) or None" in w
+    assert "base_dir=base_dir or self.root_for_path(path) or None" in w
     assert "sort_paid_original_into_year_folder" in w
     # Metoden finns kvar för bakåtkompatibilitet/test men anropas ej
     assert "def archive_processed_file(" in w

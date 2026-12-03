@@ -5064,6 +5064,26 @@ class ScanImportView(QWidget):
             return
         if getattr(self, "_sweep_running", False):
             return  # (beskod 57) redan igång — aldrig dubbelt svep
+        chosen_fn = getattr(app, "export_dir_chosen", None)
+        if callable(chosen_fn):
+            try:
+                chosen = bool(chosen_fn())
+            except Exception:
+                chosen = True
+            if not chosen:
+                # (beskod 58) SPÄRR: INGET flyttas förrän en
+                # exportmapp är vald i Inställningar — vare sig
+                # migrering, räddning till leverantörsmapp,
+                # Klara-sortering eller städning.
+                log.info(
+                    "REGISTER-SORT: ingen exportmapp vald — "
+                    "inget flyttas (Inställningar → Exportmapp)"
+                )
+                try:
+                    self._sweep_status(tr("sweep.unchosen"))
+                except Exception:
+                    pass
+                return
         self._sweep_running = True
         self._sweep_app = app
         self._sweep_watch = watch

@@ -4309,10 +4309,23 @@ class MainWindow(QMainWindow):
 
     def _refresh_export_dir_label(self) -> None:
         try:
-            self._lbl_export_dir.setText(tr(
-                "settings.export_current",
-                path=self._effective_export_dir(),
-            ))
+            chosen_fn = getattr(self._app, "export_dir_chosen", None)
+            chosen = True
+            if callable(chosen_fn):
+                try:
+                    chosen = bool(chosen_fn())
+                except Exception:
+                    chosen = True
+            if not chosen:
+                # (beskod 58) tydlig hint: inget flyttas ännu
+                self._lbl_export_dir.setText(
+                    tr("settings.export_hint")
+                )
+            else:
+                self._lbl_export_dir.setText(tr(
+                    "settings.export_current",
+                    path=self._effective_export_dir(),
+                ))
         except Exception:
             pass
 

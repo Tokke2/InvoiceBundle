@@ -54,10 +54,11 @@ def test_paid_flow_hooks_are_untouched():
 
 def test_backsort_kept_for_paid_only():
     """(beskod 45) Bevakarens backsortering gäller endast BETALDA
-    original — målet är Arkiv/<år>/ i importmappens rot (beskod 44)."""
+    original — målet är Klara/<leverantör>/<år>/ i vald exportmapp
+        (beskod 56/58)."""
     w = _src(WATCH)
     assert '"Betald", "Arkiverad"' in w
-    assert "base_dir=self.root_for_path(path) or None" in w
+    assert "base_dir=base_dir or self.root_for_path(path) or None" in w
     # arkiv-/dubbletter-mappar skannas fortfarande aldrig
     assert 'd.lower() not in ("arkiv", DUPLICATE_FOLDER_NAME)' in w
 
