@@ -109,8 +109,8 @@ def find_moved_original(
                     if child.is_file() and child.name == src.name:
                         return str(child)
                     if child.is_dir() and child.name.lower() not in (
-                        "dubbletter",
-                    ):
+                        "dubbletter", "dublett",
+                    ):  # (beskod 59) dublett-arkiv — aldrig original
                         stack.append(child)
             except OSError:
                 continue

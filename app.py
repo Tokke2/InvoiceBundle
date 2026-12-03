@@ -5105,6 +5105,14 @@ class FakturaApp:
         Flyttar exporterade PDF:er äldre än *days* dagar till
         exports/Arkiv/ (settings: archive_exports_days, standard 10).
 
+        (beskod 60) ENDAST äkta exporterade fakturalistor
+        (``fakturalista_*.pdf`` / ``-delNavN``) arkiveras —
+        LEVERANTÖRSARKIVET (<leverantör>/<år>/ + <leverantör>/
+        dublett/) är PERMANENT: originalen har gamla datum och får
+        ALDRIG flyttas till gamla-exporter-Arkiv (rot-orsaken till
+        att originalen följde inte med vid export). Klara-nivån
+        (beskod 55) likaså permanent.
+
         0 = avstängt. Returnerar antal flyttade filer.
         """
         if days is None:
@@ -5127,6 +5135,15 @@ class FakturaApp:
                 # permanent — flyttas aldrig till gamla-exporter-Arkiv.
                 if "Klara" in pdf.parts:
                     continue
+                parts_lower = [q.lower() for q in pdf.parts[:-1]]
+                if "dublett" in parts_lower or "dubbletter" in parts_lower:
+                    continue  # (beskod 59) dublett-arkiv — permanent
+                # (beskod 60) endast ÄKTA exporter arkiveras: filnamnet
+                # börjar alltid med "fakturalista_" (build_export_path +
+                # "-delNavN"-chunkar). Leverantörernas original i
+                # <leverantör>/<år>/ har andra namn + gamla datum.
+                if not pdf.name.startswith("fakturalista_"):
+                    continue
                 try:
                     mtime = datetime.datetime.fromtimestamp(
                         pdf.stat().st_mtime
@@ -5135,8 +5152,21 @@ class FakturaApp:
                     continue
                 if mtime < cutoff:
                     archive_dir.mkdir(parents=True, exist_ok=True)
-                    pdf.rename(archive_dir / pdf.name)
-                    moved += 1
+                    dest = archive_dir / pdf.name
+                    counter = 2
+                    while dest.exists():  # aldrig skriv över
+                        dest = archive_dir / (
+                            f"{pdf.stem} ({counter}){pdf.suffix}"
+                        )
+                        counter += 1
+                    try:
+                        pdf.rename(dest)
+                        moved += 1
+                    except OSError as exc:
+                        log.warning(
+                            "archive_old_exports: %s -> %s: %s",
+                            pdf, dest, exc,
+                        )
         except Exception as exc:
             log.warning("archive_old_exports: %s", exc)
         if moved:

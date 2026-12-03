@@ -4706,6 +4706,15 @@ class InvoicesView(QWidget):
                 search_roots.append(raw)
             elif raw.parent.is_dir():
                 search_roots.append(raw.parent)
+        # (beskod 60) sök även i vald exportmapp — originalen bor nu
+        # i <leverantör>/<år>/ där (beskod 59) och gamla byggen kunde
+        # lämna filer i gamla-exporter-Arkiv utan registersync.
+        edir_fn = getattr(self._app, "export_dir", None)
+        if callable(edir_fn):
+            try:
+                search_roots.append(Path(str(edir_fn())))
+            except Exception:
+                pass
         seen_roots: set[Path] = set()
         search_roots = [
             r for r in search_roots

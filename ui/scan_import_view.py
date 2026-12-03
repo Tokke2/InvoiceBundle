@@ -5087,11 +5087,14 @@ class ScanImportView(QWidget):
         self._sweep_running = True
         self._sweep_app = app
         self._sweep_watch = watch
-        self._sweep_stats = {"moved": 0, "year_sorted": 0, "errors": 0}
+        self._sweep_stats = {
+            "moved": 0, "year_sorted": 0, "errors": 0, "healed": 0,
+        }
         self._sweep_work = []
         self._sweep_cursor = 0
         self._sweep_last_report = 0
         self._sweep_phase = 0
+        self._sweep_name_index = {}
         try:
             log.info(
                 "REGISTER-SORT: arkivsvep startar (första körningen "
@@ -5255,6 +5258,30 @@ class ScanImportView(QWidget):
                     export_root, supplier_for=_supplier_for
                 ))
                 prune_empty_dirs(export_root)
+                # (beskod 60) namnindex för SJÄLVHELNING: gamla byggen
+                # kunde flytta original till gamla-exporter-Arkiv utan
+                # registersync — indexet låter fas 3 hitta filen igen
+                # (filnamn → sökväg) och räta registret.
+                try:
+                    self._sweep_name_index = {}
+                    idx_count = 0
+                    for fp in Path(export_root).rglob("*.pdf"):
+                        if idx_count >= 6000:
+                            break
+                        try:
+                            self._sweep_name_index.setdefault(
+                                fp.name.casefold(), []
+                            ).append(str(fp))
+                            idx_count += 1
+                        except OSError:
+                            continue
+                    log.info(
+                        "REGISTER-SORT: namnindex %d filer i "
+                        "exportmappen (självhelning)", idx_count,
+                    )
+                except Exception as exc:
+                    self._sweep_name_index = {}
+                    log.warning("namnindex: %s", exc)
             if all_moves:
                 sync = getattr(watch, "sync_moved_paths", None)
                 if callable(sync):
@@ -5360,7 +5387,34 @@ class ScanImportView(QWidget):
             try:
                 src = Path(att)
                 if not src.is_file():
-                    continue
+                    # (beskod 60) SJÄLVHELNING: filen flyttad utan
+                    # registersync (t.ex. gamla-exporter-Arkiv) hittas
+                    # via namnindexet och registret rätas — sedan
+                    # fortsätter flödet som vanligt (betalda
+                    # årssorteras, obetalda räddas till importmappen).
+                    healed_path = self._sweep_find_missing(src)
+                    if not healed_path:
+                        continue
+                    relocated_ok = False
+                    relocate = getattr(
+                        app, "relocate_invoice_attachment", None
+                    )
+                    if rid and callable(relocate):
+                        try:
+                            relocated_ok = bool(
+                                relocate(rid, healed_path)
+                            )
+                        except Exception:
+                            relocated_ok = False
+                    if not relocated_ok:
+                        continue
+                    rec["attachment"] = healed_path
+                    stats["healed"] += 1
+                    log.info(
+                        "SJÄLVHELNING: %s -> %s (registret rätat)",
+                        att, healed_path,
+                    )
+                    src = Path(healed_path)
                 supplier = str(rec.get("supplier", "") or "").strip()
                 status = str(rec.get("status", "") or "").strip()
                 # (beskod 55) KLARA (Betald/Arkiverad) återbryts
@@ -5418,6 +5472,21 @@ class ScanImportView(QWidget):
                 stats["year_sorted"], stats["errors"],
             )
 
+    def _sweep_find_missing(self, src: Path) -> str:
+        """(beskod 60) Söker en saknad bilaga via exportmappens
+        namnindex (fas 1): första träffen på EXAKT filnamn —
+        helst under en leverantörs-mapp. "" om ingen träff."""
+        index = getattr(self, "_sweep_name_index", None) or {}
+        hits = index.get(Path(str(src)).name.casefold(), [])
+        if not hits:
+            return ""
+        for hit in hits:  # leverantörs-mapp vinner över Arkiv/rot
+            if "arkiv" not in [
+                q.casefold() for q in Path(hit).parts[:-1]
+            ]:
+                return hit
+        return hits[0]
+
     def _sweep_phase_cleanup(self, watch) -> None:
         """Fas 4 (beskod 56): tomma årsmappar i importmappen städas
         bort — klara filer bor nu i Klara-arkivet i exportmappen
@@ -5458,8 +5527,14 @@ class ScanImportView(QWidget):
             )
         log.info(
             "REGISTER-SORT: arkivsvep klart — %d betalda flyttade "
-            "till Klara/<leverantör>/<år>",
+            "till <leverantör>/<år>%s",
             stats["year_sorted"],
+            (
+                f", {stats['healed']} saknade bilagor återfunna "
+                "(självhelning)"
+                if stats.get("healed")
+                else ""
+            ),
         )
         try:
             self._sweep_status(tr(
