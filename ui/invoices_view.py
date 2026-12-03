@@ -101,6 +101,7 @@ try:
     from ui.invoices_helpers import (
         INVOICE_STATUSES,
         HIDDEN_STATUSES,
+        PAID_ARCHIVE_STATUSES,
         STATUS_COLORS,
         COLUMNS,
         COL_WIDTHS,
@@ -138,6 +139,7 @@ except ImportError:
     from invoices_helpers import (  # type: ignore[no-redef]
         INVOICE_STATUSES,
         HIDDEN_STATUSES,
+        PAID_ARCHIVE_STATUSES,
         STATUS_COLORS,
         COLUMNS,
         COL_WIDTHS,
@@ -3580,12 +3582,24 @@ class InvoicesView(QWidget):
         self._status(tr("invoices.mark_paid_done_simple", n=count))
 
     def _set_status_selected(self, status: str) -> None:
-        """Sätter status på alla markerade fakturor."""
+        """Sätter status på alla markerade fakturor.
+
+        (beskod 63) KLARA-status (Betald/Arkiverad) flyttar SAMTIDIGT
+        originalbilagan från importmappen till <exportmappen>/
+        <leverantör>/<år>/ — samma regler som «Markera som betald»
+        (beskod 55/58/59). Obetalda röras aldrig (beskod 45)."""
         ids = self._selected_ids()
         self._record_undo(ids)
+        paid = status in PAID_ARCHIVE_STATUSES
         for rid in ids:
             try:
-                self._app.update_invoice(rid, {"status": status})
+                rec = self._app.get_invoice(rid) if paid else None
+                if not self._app.update_invoice(rid, {"status": status}):
+                    continue
+                if paid and rec:
+                    self._app._sort_paid_original(
+                        rid, rec, archived=status == "Arkiverad",
+                    )
             except Exception as exc:
                 log.error("_set_status_selected %s: %s", rid, exc)
         self._do_refresh()

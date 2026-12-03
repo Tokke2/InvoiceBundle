@@ -3103,6 +3103,10 @@ class InvoiceEngine:
         # aldrig disk oombedd.
         self._archive = archive if archive is not None else \
             SupplierArchiveStore.memory()
+        # (beskod 63) app-koppling sätts av FakturaApp via bind_app()
+        # — utan koppling (fristående tester) rör originalflytten
+        # aldrig disk, som innan.
+        self._app_host: Any | None = None
 
     # ── CRUD ─────────────────────────────────────────────────────────────
 
@@ -3441,6 +3445,34 @@ class InvoiceEngine:
                 matches.append(r)
         return matches
 
+    # ── (beskod 63) app-koppling för originalflytt ──────────────────────
+
+    def bind_app(self, app_host: Any) -> None:
+        """Kopplar motorn till FakturaApp: _sort_paid_original behöver
+        export_dir_chosen/supplier_paid_dir (beskod 58/59) som bor på
+        applikationsobjektet. Utan koppling rör metoden aldrig disk."""
+        self._app_host = app_host
+
+    def export_dir_chosen(self) -> bool:
+        """Delegat → FakturaApp (beskod 63). Ingen koppling → False
+        (spärren beskod 58: inget flyttas förrän exportmapp valts)."""
+        fn = getattr(self._app_host, "export_dir_chosen", None)
+        try:
+            return bool(fn()) if callable(fn) else False
+        except Exception:
+            return False
+
+    def supplier_paid_dir(self, supplier_name: str) -> str:
+        """Delegat → FakturaApp (beskod 63). Ingen koppling → ""
+        (uppringaren faller tillbaka till bevakad rot, beskod 51)."""
+        fn = getattr(self._app_host, "supplier_paid_dir", None)
+        if not callable(fn):
+            return ""
+        try:
+            return str(fn(supplier_name) or "")
+        except Exception:
+            return ""
+
     # ── Statusändringar ──────────────────────────────────────────────────
 
     def _sort_paid_original(
@@ -3482,6 +3514,11 @@ class InvoiceEngine:
             log.warning("Leverantörsmapp kunde inte byggas: %s", exc)
         if not base_dir:
             lookup = getattr(self, "watched_root_lookup", None)
+            if not callable(lookup):
+                # (beskod 63) app-kopplingen kan också hålla vakten
+                lookup = getattr(
+                    self._app_host, "watched_root_lookup", None
+                )
             if callable(lookup):
                 try:
                     base_dir = str(lookup(src) or "")
@@ -4467,6 +4504,10 @@ class FakturaApp:
         self.invoices = InvoiceEngine(
             self.invoices_store, self.invoices_archive
         )
+        # (beskod 63) motorn når export_dir_chosen/supplier_paid_dir —
+        # utan detta kastade _sort_paid_original AttributeError och
+        # originalen flyttades aldrig (varken vid markering eller svep).
+        self.invoices.bind_app(self)
         # Engångsflytt: befintliga exporterade/betalda ur
         # huvudfilen till en JSON per leverantör i data/betalda/.
         try:
@@ -4683,6 +4724,17 @@ class FakturaApp:
 
     def update_invoice(self, record_id: str, data: dict) -> dict | None:
         return self.invoices.update(record_id, data)
+
+    def _sort_paid_original(
+        self, rid: str, rec: dict, *, archived: bool = False,
+    ) -> None:
+        """(beskod 63) Delegat: svepet (ui.scan_import_view) anropar
+        app._sort_paid_original — skicka vidare till fakturamotorn
+        (som har leverantörs-mapparna via bind_app)."""
+        try:
+            self.invoices._sort_paid_original(rid, rec, archived=archived)
+        except Exception as exc:
+            log.warning("sort_paid_original %s: %s", rid, exc)
 
     def relocate_invoice_attachment(
         self, record_id: str, new_path: str,
@@ -5231,14 +5283,23 @@ class FakturaApp:
         """
         ALLT ska köras inom appmappen, oavsett var mappen ligger.
 
-        settings.json sparar RELATIVA namn (data, bak, exports).
-        En gammal absolut sökväg från en annan dator eller en annan
-        USB-bokstav skrivs om. Då följer datan med mappen.
+        settings.json sparar RELATIVA namn (data, bak). En gammal
+        absolut sökväg från en annan dator eller en annan USB-bokstav
+        skrivs om. Då följer datan med mappen.
+
+        (beskod 63) UNDANTAG: export_path är användarens VALDA
+        exportmapp (beskod 58) — absolut sökväg sparas och åter-
+        skrivs ALDRIG här (tidigare försvann valet vid omstart).
         """
         relative = {
             "db_path": "data",
             "backup_path": "bak",
-            "export_path": "exports",
+            # (beskod 63) export_path RÖRS ALDRIG här: en vald
+            # exportmapp (beskod 58, Inställningar → VÄLJ mapp) ska
+            # sparas EXAKT som användaren valde den — även utanför
+            # appmappen (t.ex. D:\Orginalfakturor). Tidigare skrevs
+            # valet över till "exports" vid varje start — valet
+            # försvann alltså i smyg vid omstart.
         }
         # Säkerställ att mapparna finns här, inte på den gamla platsen.
         confine_to_app(self.settings.get("db_path"), DATA_DIR)

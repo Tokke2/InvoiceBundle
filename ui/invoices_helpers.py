@@ -1344,6 +1344,12 @@ INVOICE_STATUSES: list[str] = [
 #: Statusar som döljs i standardvyn och inte är exporterbara.
 HIDDEN_STATUSES: frozenset[str] = frozenset({"Arkiverad", "Makulerad"})
 
+#: (beskod 63) KLARA-statusar: när en faktura sätts till en av dessa
+#: (statusmenyn eller «Markera som betald») flyttas originalbilagan
+#: DIREKT till <exportmappen>/<leverantör>/<år>/ — samma spärr som
+#: vanligt (beskod 58: inget flyttas förrän exportmapp valts).
+PAID_ARCHIVE_STATUSES: frozenset[str] = frozenset({"Betald", "Arkiverad"})
+
 #: (dark_fg, light_fg) per status.
 STATUS_COLORS: dict[str, tuple[str, str]] = {
     "Obetald":         ("#ffb74d", "#e65100"),
