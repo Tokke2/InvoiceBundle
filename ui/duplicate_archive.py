@@ -15,6 +15,7 @@ from __future__ import annotations
 import datetime
 import logging
 import os
+import re
 from typing import Callable
 import shutil
 from pathlib import Path
@@ -28,6 +29,11 @@ DUPLICATE_FOLDER_NAME = "dubbletter"  # gamla kedjor — känns igen
 DUBLETTE_FOLDER_NAME = "dublett"
 _DUB_NAMES = (DUPLICATE_FOLDER_NAME, DUBLETTE_FOLDER_NAME)
 _KLARA_FOLDER_NAME = "Klara"  # gammal nivå (beskod 56) — lyfts bort
+
+# (beskod 62) tomma datummappar (den genererade fakturalistans
+# struktur i appmappens exports: <leverantör>/<YYYY-MM-DD>/)
+# städas likaså bort:
+_DATE_DIR_RE = re.compile(r"^\d{4}-\d{2}(-\d{2})?$")
 
 
 #: Namnet på arkivmappen för betalda original (användarkrav 24).
@@ -443,9 +449,11 @@ def prune_empty_dirs(
     """(beskod 59) Städar exportmappen så strukturen är som den ska:
     tomma Klara-/dubbletter-/dublett-mappar (och HELA deras tomma
     delträd — gamla kedje-namn som "gamla"/årsmappar i en kedja
-    likaså) + tomma årsmappar. Tar ALDRIG bort mappar med filer,
-    aldrig exportroten själv. Bounded walk. Returnerar antal
-    borttagna mappar."""
+    likaså) + tomma årsmappar + tomma datummappar (YYYY-MM /
+    YYYY-MM-DD — den genererade fakturalistans struktur,
+    beskod 62). Tar ALDRIG bort mappar med filer, aldrig
+    exportroten själv. Bounded walk. Returnerar antal borttagna
+    mappar."""
     base = Path(export_root)
     if not base.is_dir():
         return 0
@@ -495,6 +503,7 @@ def prune_empty_dirs(
             or name_cf in _DUB_NAMES
             or name_cf == "klara"
             or (name_cf.isdigit() and len(name_cf) == 4)
+            or _DATE_DIR_RE.match(name_cf) is not None
         ):
             continue
         try:

@@ -5105,8 +5105,11 @@ class FakturaApp:
         Flyttar exporterade PDF:er äldre än *days* dagar till
         exports/Arkiv/ (settings: archive_exports_days, standard 10).
 
-        (beskod 60) ENDAST äkta exporterade fakturalistor
-        (``fakturalista_*.pdf`` / ``-delNavN``) arkiveras —
+        (beskod 62) Fakturalistor som ströar i en VALD exportmapp
+        flyttas hem till appmappens exports direkt (relativ
+        struktur bevaras). (beskod 60) ENDAST äkta exporterade
+        fakturalistor (``fakturalista_*.pdf`` / ``-delNavN``)
+        arkiveras —
         LEVERANTÖRSARKIVET (<leverantör>/<år>/ + <leverantör>/
         dublett/) är PERMANENT: originalen har gamla datum och får
         ALDRIG flyttas till gamla-exporter-Arkiv (rot-orsaken till
@@ -5123,6 +5126,20 @@ class FakturaApp:
         export_dir = self.export_dir()  # (beskod 56) valbar mapp
         if not export_dir.exists():
             return 0
+
+        # (beskod 62) appmappens EGEN exports — den genererade
+        # fakturalista-PDF:en hör hemma där, aldrig i den valda
+        # exportmappen (som enligt beskod 59 EXAKT är
+        # <leverantör>/<år> + <leverantör>/dublett för originalen).
+        try:
+            from ui.invoices_helpers import get_app_export_base
+            app_export = get_app_export_base()
+        except Exception:
+            app_export = confine_under("exports", None)
+        chosen_is_app = (
+            os.path.normcase(str(export_dir))
+            == os.path.normcase(str(app_export))
+        )
 
         archive_dir = export_dir / "Arkiv"
         cutoff = datetime.datetime.now() - datetime.timedelta(days=days)
@@ -5143,6 +5160,34 @@ class FakturaApp:
                 # "-delNavN"-chunkar). Leverantörernas original i
                 # <leverantör>/<år>/ har andra namn + gamla datum.
                 if not pdf.name.startswith("fakturalista_"):
+                    continue
+                if not chosen_is_app:
+                    # (beskod 62) HEMFÖRSLASNING: en fakturalista som
+                    # ströat i den valda exportmappen (regression
+                    # beskod 56) flyttas hem till appmappens exports
+                    # — relativ struktur (<lev>/<datum>/) bevaras,
+                    # aldrig skriv över, shutil.move klarar skift
+                    # mellan diskstationer (D: → C:).
+                    rel = pdf.relative_to(export_dir)
+                    dest = app_export / rel
+                    counter = 2
+                    while dest.exists():  # aldrig skriv över
+                        dest = dest.with_name(
+                            f"{dest.stem} ({counter}){dest.suffix}"
+                        )
+                        counter += 1
+                    try:
+                        dest.parent.mkdir(parents=True, exist_ok=True)
+                        shutil.move(str(pdf), str(dest))
+                        moved += 1
+                        log.info(
+                            "Fakturalista flyttad hem: %s -> %s", pdf, dest
+                        )
+                    except OSError as exc:
+                        log.warning(
+                            "archive_old_exports hemförslasning: "
+                            "%s -> %s: %s", pdf, dest, exc,
+                        )
                     continue
                 try:
                     mtime = datetime.datetime.fromtimestamp(

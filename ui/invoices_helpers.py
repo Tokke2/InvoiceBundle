@@ -750,19 +750,17 @@ def set_export_base(value: "Path | str | None") -> None:
     _EXPORT_BASE_OVERRIDE = p
 
 
-def get_export_base() -> Path:
+def get_app_export_base() -> Path:
     """
-    Vald exportmapp (beskod 56) eller exports/ under app-roten.
-    Standard: aldrig en sökväg utanför appmappen; en symlänk som
-    pekar ut följs inte. En ANVÄND vald mapp (Inställningar)
-    respekteras exakt som den är.
+    Appmappens EGEN exportmapp: exports/ under app-roten.
+
+    (beskod 62) Den GENERERADE fakturalista-PDF:en (betal-PDF:
+    exports/<Leverantör>/<YYYY-MM-DD>/fakturalista_HHMMSS.pdf)
+    hamnar ALLTID här — aldrig i den valda exportmappen, som är
+    reserverad för originalen (<leverantör>/<år> + <leverantör>/
+    dublett, beskod 59). Standard: aldrig en sökväg utanför
+    appmappen; en symlänk som pekar ut följs inte.
     """
-    if _EXPORT_BASE_OVERRIDE is not None:
-        try:
-            _EXPORT_BASE_OVERRIDE.mkdir(parents=True, exist_ok=True)
-        except OSError:
-            pass
-        return _EXPORT_BASE_OVERRIDE
     p = BASE_DIR / "exports"
     try:
         if p.is_symlink():
@@ -781,16 +779,36 @@ def get_export_base() -> Path:
         return alt
 
 
+def get_export_base() -> Path:
+    """
+    Vald exportmapp (beskod 56) eller exports/ under app-roten.
+    Standard: aldrig en sökväg utanför appmappen; en symlänk som
+    pekar ut följs inte. En ANVÄND vald mapp (Inställningar)
+    respekteras exakt som den är. (beskod 62) Den genererade
+    fakturalista-PDF:en använder ALLTID get_app_export_base() —
+    oavsett vad som är valt här.
+    """
+    if _EXPORT_BASE_OVERRIDE is not None:
+        try:
+            _EXPORT_BASE_OVERRIDE.mkdir(parents=True, exist_ok=True)
+        except OSError:
+            pass
+        return _EXPORT_BASE_OVERRIDE
+    return get_app_export_base()
+
+
 def build_export_path(suppliers: list[str]) -> tuple[Path, str]:
     """
-    Bygger exportmapp och filnamn, alltid inuti appmappen:
+    Bygger exportmapp och filnamn för den GENERERADE betal-PDF:en,
+    alltid inuti appmappens exportmapp (beskod 62 — även när en
+    annan exportmapp är vald för originalen, beskod 56/58):
 
         exports/<Leverantör>/<YYYY-MM-DD>/fakturalista_HHMMSS.pdf
 
     Flera leverantörer → Blandade_leverantörer.
     Returnerar (mapp, filnamn).
     """
-    base = get_export_base()
+    base = get_app_export_base()
     now = datetime.datetime.now()
 
     if len(suppliers) == 1:
