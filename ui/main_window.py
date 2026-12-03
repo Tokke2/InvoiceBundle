@@ -3755,8 +3755,13 @@ class MainWindow(QMainWindow):
         return _setting_of(self, key, default)
 
     def _build_tray_menu(self) -> QMenu:
-        """Systemfältsmenyn — byggs om vid språkbyte."""
-        m = QMenu()
+        """Systemfältsmenyn — byggs om vid språkbyte.
+
+        (beskod 54) Menyn skapas MED parent (QMenu(self)) och
+        sparas i self._tray_menu: utan parent kan PySide6:s GC
+        förstöra menyn efter att _build_tray_menu returnerat —
+        högerklick på tray-ikonen svarar då aldrig."""
+        m = QMenu(self)
 
         a_show = QAction(tr("tray.show"), self)
         a_show.triggered.connect(self._bring_to_front)
@@ -3851,6 +3856,7 @@ class MainWindow(QMainWindow):
         a_quit = QAction(tr("tray.quit"), self)
         a_quit.triggered.connect(self._force_exit)
         m.addAction(a_quit)
+        self._tray_menu = m  # (beskod 54) GC-vakt: referensen dör annars
         return m
 
     def _tray_check_updates(self) -> None:
@@ -3876,12 +3882,28 @@ class MainWindow(QMainWindow):
     def _tray_activated(
         self, reason: QSystemTrayIcon.ActivationReason
     ) -> None:
-        """Enkelklick/dubbelklick på tray-ikonen → öppna fönstret."""
+        """Enkelklick/dubbelklick på tray-ikonen → öppna fönstret.
+
+        (beskod 54) Alltid en synlig verkan: fel i _bring_to_front
+        får aldrig göra klicket dödsilent — fallback visar
+        fönstret rakt av."""
         if reason in (
             QSystemTrayIcon.ActivationReason.Trigger,
             QSystemTrayIcon.ActivationReason.DoubleClick,
         ):
-            self._bring_to_front()
+            try:
+                self._bring_to_front()
+            except Exception as exc:
+                log.warning(
+                    "TRAY_CLICK: _bring_to_front misslyckades (%s) — "
+                    "visar fönstret direkt", exc,
+                )
+                try:
+                    self.show()
+                    self.raise_()
+                    self.activateWindow()
+                except Exception:
+                    pass
 
     def _bring_to_front(self) -> None:
         """Visar och fokuserar fönstret."""
