@@ -1,9 +1,11 @@
 """Dubbletter arkiveras i egen undermapp — importeras aldrig.
 
 Användarkrav (besked 20): känns en fil igen som dubblett ska den
-INTE importeras utan arkiveras i undermappen dubbletter/ bredvid
-sig själv. Funktionella tester (Qt-fri modul ui/duplicate_archive.py)
-+ text-tester som låser kopplingspunkterna i bevakningsflödet.
+INTE importeras utan arkiveras i undermappen dublett/ bredvid
+sig själv (beskod 59: per leverantör i exportmappen; gamla
+dubbletter/-kedjor känns igen och plattas). Funktionella tester
+(Qt-fri modul ui/duplicate_archive.py) + text-tester som låser
+kopplingspunkterna i bevakningsflödet.
 """
 
 from __future__ import annotations
@@ -16,6 +18,7 @@ PROJECT_DIR = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(PROJECT_DIR))
 
 from ui.duplicate_archive import (  # noqa: E402
+    DUBLETTE_FOLDER_NAME,
     DUPLICATE_FOLDER_NAME,
     find_moved_original,
     sort_paid_original_into_year_folder,
@@ -38,8 +41,9 @@ def test_duplicate_moves_into_own_subfolder(tmp_path):
     dest = archive_duplicate_copy(original)
     assert dest, "flytten misslyckades"
     dest_path = Path(dest)
-    # (beskod 51) EN mapp DIREKT i importmappen — ingen Arkiv-parent
-    assert dest_path.parent.name == DUPLICATE_FOLDER_NAME
+    # (beskod 51/59) EN mapp dublett/ DIREKT bredvid — ingen
+    # Arkiv-parent, ingen kapsling
+    assert dest_path.parent.name == DUBLETTE_FOLDER_NAME
     assert dest_path.parent.parent == tmp_path
     assert not original.exists()
     assert dest_path.read_bytes() == b"duplikatinnehall"
@@ -71,7 +75,7 @@ def test_folder_is_created_when_missing(tmp_path):
     src.parent.mkdir(parents=True)
     src.write_text("x")
     dest = Path(archive_duplicate_copy(src))
-    assert dest.parent == src.parent / "dubbletter"
+    assert dest.parent == src.parent / "dublett"
     assert dest.exists()
 
 
@@ -181,10 +185,10 @@ def test_duplicates_go_to_single_flat_folder_not_nested(tmp_path):
     f = tmp_path / "kopia.pdf"
     f.write_bytes(b"dup")
     dest = Path(archive_duplicate_copy(f, "2021-05-01"))
-    # (beskod 51) EN mapp dubbletter/ direkt i importmappen —
-    # inga årsundermappar, ingen Arkiv-parent, aldrig kapsling
-    assert dest.parent == tmp_path / "dubbletter"
-    assert not (tmp_path / "dubbletter" / "2021").exists()
+    # (beskod 51/59) EN mapp dublett/ direkt bredvid — inga
+    # årsundermappar, ingen Arkiv-parent, aldrig kapsling
+    assert dest.parent == tmp_path / DUBLETTE_FOLDER_NAME
+    assert not (tmp_path / DUBLETTE_FOLDER_NAME / "2021").exists()
     assert not (tmp_path / "Arkiv").exists()
 
 
@@ -206,8 +210,8 @@ def test_duplicate_lands_in_flat_folder_without_year(tmp_path):
     f = tmp_path / "k.pdf"
     f.write_bytes(b"x")
     dest = Path(archive_duplicate_copy(f))
-    # (beskod 51) platt mapp direkt i importmappen — inget årtal
-    assert dest.parent.name == DUPLICATE_FOLDER_NAME
+    # (beskod 51/59) platt mapp direkt bredvid — inget årtal
+    assert dest.parent.name == DUBLETTE_FOLDER_NAME
     assert dest.parent.parent == tmp_path
 
 

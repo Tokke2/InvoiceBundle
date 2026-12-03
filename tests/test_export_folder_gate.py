@@ -5,8 +5,8 @@ fram till dess stannar betalda original och dubbletter där de
 ligger (importmappen), oavsett svep, Betald-markering eller
 återskanning. Först när settings["export_path"] är vald
 (≠ standard "exports") flyttas de till
-<exportmappen>/Klara/<leverantör>/<år>/ resp.
-<exportmappen>/Klara/dubbletter/.
+<exportmappen>/<leverantör>/<år>/ resp.
+<exportmappen>/<leverantör>/dublett/ (beskod 59 — ingen Klara).
 
 export_path_chosen är Qt-fri → FUNKTIONELLA tester; spärrarna i
 Qt-filerna låses med text-kontrakt enligt etablerat mönster.
@@ -57,13 +57,13 @@ def test_app_has_gate_methods():
         'return export_path_chosen(self.settings.get("export_path"'
         in t
     )
-    assert "def klara_supplier_dir(self" in t
-    # klara_supplier_dir spärrar först, skapar sen
-    kl = t[t.index("def klara_supplier_dir(self"):t.index(
+    assert "def supplier_paid_dir(self" in t
+    # supplier_paid_dir spärrar först, skapar sen
+    kl = t[t.index("def supplier_paid_dir(self"):t.index(
         "def export_dir(self)"
     )]
     assert "if not self.export_dir_chosen():" in kl
-    assert 'self.export_dir() / "Klara" / folder' in kl
+    assert 'self.export_dir() / folder' in kl
 
 
 def test_paid_sort_returns_before_any_move_when_unchosen():
@@ -73,7 +73,7 @@ def test_paid_sort_returns_before_any_move_when_unchosen():
     )]
     # spärren ligger FÖRE Klara-basen/flytten
     gate = sort.index("if not self.export_dir_chosen():")
-    base = sort.index("self.klara_supplier_dir(")
+    base = sort.index("self.supplier_paid_dir(")
     call = sort.index("new_path = _sort_paid_fn(")
     assert gate < base < call
     assert "SPÄRR: INGET flyttas förrän en exportmapp är" in sort
@@ -81,18 +81,19 @@ def test_paid_sort_returns_before_any_move_when_unchosen():
 
 def test_duplicates_dir_empty_when_unchosen():
     t = APP.read_text(encoding="utf-8")
-    dup = t[t.index("def klara_duplicates_dir(self)"):t.index(
-        "def _apply_export_base(self)"
+    kl = t[t.index("def supplier_paid_dir(self"):t.index(
+        "def export_dir(self)"
     )]
-    assert dup.index("if not self.export_dir_chosen():") < dup.index(
-        'cached = getattr(self, "_klara_dup_cache", "")'
+    assert kl.index("if not self.export_dir_chosen():") < kl.index(
+        'if supplier_name in cache:'
     )
 
 
 def test_mark_paid_doc_no_stale_arkiv():
     t = APP.read_text(encoding="utf-8")
     assert "Arkiv/<fakturadatumets" not in t
-    assert "FÖRST när en\n        exportmapp är vald" in t
+    assert "FÖRST" in t
+    assert "när en exportmapp är vald i Inställningar (beskod 58)" in t
 
 
 # ── watch_folders-spärrar ────────────────────────────────────────────
@@ -118,7 +119,7 @@ def test_backsort_gated_and_targets_klara():
     assert back.index("export_dir_chosen") < back.index("source_key =")
     assert "lämnas ORÖRT" in back
     # mål: Klara/<leverantör>/<år> i vald exportmapp — inte Arkiv
-    assert "klara_supplier_dir" in back
+    assert "supplier_paid_dir" in back
     assert "base_dir or self.root_for_path(path) or None" in back
     assert "Arkiv/<år>/ i importmappens rot" not in back
 

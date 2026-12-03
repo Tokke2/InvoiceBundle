@@ -107,6 +107,30 @@ def supported_file(path: Path) -> bool:
     return Path(path).suffix.lower() in SUPPORTED_SUFFIXES
 
 
+# (beskod 59) Den valda exportmappens subtree (betalda i
+# <leverantör>/<år>, dubbletter i <leverantör>/dublett) ska ALDRIG
+# skannas som nya fakturor — sätts av app._apply_export_base.
+_SCAN_EXPORT_SKIP: str = ""
+
+
+def set_scan_export_skip(path) -> None:
+    """(beskod 59) Registrerar exportmappen som skanning-uteslutning
+    (None stänger av). Qt-fri — kallas från app-kärnan."""
+    global _SCAN_EXPORT_SKIP
+    _SCAN_EXPORT_SKIP = str(path or "").strip()
+
+
+def _is_scan_export_skip(dirpath) -> bool:
+    if not _SCAN_EXPORT_SKIP:
+        return False
+    try:
+        return Path(dirpath).resolve() == Path(
+            _SCAN_EXPORT_SKIP
+        ).resolve()
+    except OSError:
+        return False
+
+
 def supported_invoice_files(folder) -> list[Path]:
     """
     PDF/bild-filerna i en (bevakad) mapp — även i årsmappar
@@ -123,6 +147,10 @@ def supported_invoice_files(folder) -> list[Path]:
         for dirpath, dirs, names in os.walk(root):
             # Arkiv/ = betalda original — plocka bort hela trädet.
             # dubbletter/ = arkiverade dubbletter — aldrig nya fakturor.
+            # (beskod 59) vald exportmapp likaså — aldrig skanna arkiv.
+            if _is_scan_export_skip(dirpath):
+                dirs[:] = []
+                continue
             dirs[:] = [
                 d for d in dirs
                 if d.lower() not in ("arkiv", DUPLICATE_FOLDER_NAME)
@@ -145,6 +173,9 @@ def iter_invoice_files(folder):
     try:
         root = Path(str(folder))
         for dirpath, dirs, names in os.walk(root):
+            if _is_scan_export_skip(dirpath):
+                dirs[:] = []
+                continue
             dirs[:] = [
                 d for d in dirs
                 if d.lower() not in ("arkiv", DUPLICATE_FOLDER_NAME)
@@ -1424,16 +1455,18 @@ class WatchManager(QObject):
 
     def _archive_duplicate_copy(
         self, path: Path, invoice_date: str = "",
+        supplier: str = "",
     ) -> str:
-        """Dubblettkopia → dubbletter/<årsarkiv>/ (aldrig import).
+        """Dubblettkopia → <leverantör>/dublett/ (aldrig import).
 
-        Besked 25: EN dubbletter/-mappnivå; en fil som redan ligger
-        under dubbletter/ flyttas ALDRIG djupare (ingen kapsling
-        dubbletter/dubbletter/…).
-        Beskod 50/51/56: dubbletter/ ligger som EN mapp —
-        <exportmappen>/Klara/dubbletter/ (valbar exportmapp via
-        app.klara_duplicates_dir) — inga årsundermappar, ingen
-        Arkiv-parent, oavsett vilken undermapp kopian hittades i;
+        Besked 25: EN dublett-mappnivå; en fil som redan ligger
+        under dublett/dubbletter flyttas ALDRIG djupare (ingen
+        kapsling dubbletter/dubbletter/… — beskod 59).
+        Beskod 56/59: dubbletten hamnar PER LEVERANTÖR i VALD
+        exportmapp — <exportmappen>/<leverantör>/dublett/ (bas =
+        leverantörens mapp via app.supplier_paid_dir; arkiveraren
+        lägger själv till dublett/). Okänd leverantör → "Okänd
+        leverantör". Inga årsundermappar, ingen Arkiv-parent;
         fallback bevakad rot när exportmappen inte kan användas.
         (beskod 58) SPÄRR: ingen exportmapp vald → dubbletten
         lämnas ORÖRD (inget flyttas alls förrän mapp valts).
@@ -1450,12 +1483,14 @@ class WatchManager(QObject):
             except Exception:
                 pass
         base_dir = ""
-        lookup = getattr(self._app, "klara_duplicates_dir", None)
-        if callable(lookup):
+        dir_fn = getattr(self._app, "supplier_paid_dir", None)
+        if callable(dir_fn):
             try:
-                base_dir = str(lookup() or "")
+                base_dir = str(dir_fn(
+                    str(supplier or "").strip() or "Okänd leverantör"
+                ) or "")
             except Exception as exc:
-                log.warning("klara_duplicates_dir: %s", exc)
+                log.warning("supplier_paid_dir: %s", exc)
         if not base_dir:
             base_dir = self.root_for_path(path) or None
         dest = archive_duplicate_copy(
@@ -1474,8 +1509,8 @@ class WatchManager(QObject):
         """Back-sort only an exact registered attachment, never a
         duplicate copy. (beskod 45) Endast BETALDA original
         (Betald/Arkiverad i huvudregistret) — obetalda lämnas
-        OSORTERADE på plats i importmappen. Målet (beskod 56/58)
-        är Klara/<leverantör>/<år>/ i VALD exportmapp — aldrig
+        OSORTERADE på plats i importmappen. Målet (beskod 56/59)
+        är <exportmapp>/<leverantör>/<år>/ — aldrig
         <importmapp>/<år>/. (beskod 58) SPÄRR: ingen exportmapp
         vald → originalet lämnas ORÖRT (inga flyttar, inga
         frågor) förrän mappen valts i Inställningar."""
@@ -1556,14 +1591,14 @@ class WatchManager(QObject):
             # <importmapp>/<år>/; fallback bevakad rot när appen
             # inte kan leverera Klara-basen.
             base_dir = ""
-            klara_fn = getattr(self._app, "klara_supplier_dir", None)
-            if callable(klara_fn):
+            dir_fn = getattr(self._app, "supplier_paid_dir", None)
+            if callable(dir_fn):
                 try:
-                    base_dir = str(klara_fn(str(
+                    base_dir = str(dir_fn(str(
                         invoice.get("supplier", "") or ""
                     ).strip()) or "")
                 except Exception as exc:
-                    log.warning("klara_supplier_dir: %s", exc)
+                    log.warning("supplier_paid_dir: %s", exc)
             archived = sort_paid_original_into_year_folder(
                 path, archive_date,
                 base_dir=base_dir or self.root_for_path(path) or None,
@@ -1707,6 +1742,9 @@ class WatchManager(QObject):
             targets: set[str] = set()
             if root.is_dir():
                 for dirpath, dirs, _names in os.walk(root):
+                    if _is_scan_export_skip(dirpath):
+                        dirs[:] = []
+                        continue
                     dirs[:] = [
                         d for d in dirs
                         if d.lower() not in ("arkiv", DUPLICATE_FOLDER_NAME)
@@ -2976,7 +3014,15 @@ class WatchManager(QObject):
                 # processed-vägen uppdateras så filen aldrig
                 # läses igen (ingen kapsling varje skannings-
                 # runda — root-orsaken till dubbletter/dubbletter/…).
-                dest = self._archive_duplicate_copy(path)
+                # (beskod 59) dubbletten routas per leverantör —
+                # supplier finns i processed-posten för digesten
+                _prev = self._config["processed"].get(digest)
+                _sup = str(
+                    (_prev or {}).get("supplier", "") or ""
+                ) if isinstance(_prev, dict) else ""
+                dest = self._archive_duplicate_copy(
+                    path, supplier=_sup
+                )
                 if dest and _norm_path_key(dest) != _norm_path_key(
                     str(path)
                 ):
@@ -3286,7 +3332,8 @@ class WatchManager(QObject):
                 # importeras inte — arkiveras i dubbletter/<år>/.
                 final_path = (
                     self._archive_duplicate_copy(
-                        path, str(parsed.get("date", "") or "")
+                        path, str(parsed.get("date", "") or ""),
+                        supplier=str(parsed.get("supplier", "") or ""),
                     ) or str(path)
                 )
             self._config["processed"][digest] = {

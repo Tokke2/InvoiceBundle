@@ -15,6 +15,7 @@ from __future__ import annotations
 import datetime
 import logging
 import os
+from typing import Callable
 import shutil
 from pathlib import Path
 
@@ -22,7 +23,11 @@ logger = logging.getLogger("watch_folders")
 
 #: Namnet på den egna undermappen för arkiverade dubbletter.
 #: Motsvarar Arkiv/-konventionen: mappen hoppas över av alla skanningar.
-DUPLICATE_FOLDER_NAME = "dubbletter"
+DUPLICATE_FOLDER_NAME = "dubbletter"  # gamla kedjor — känns igen
+# (beskod 59) kanonisk per-leverantör-mapp i exportmappen:
+DUBLETTE_FOLDER_NAME = "dublett"
+_DUB_NAMES = (DUPLICATE_FOLDER_NAME, DUBLETTE_FOLDER_NAME)
+_KLARA_FOLDER_NAME = "Klara"  # gammal nivå (beskod 56) — lyfts bort
 
 
 #: Namnet på arkivmappen för betalda original (användarkrav 24).
@@ -193,25 +198,346 @@ def _collision_free(target_dir: Path, name: str) -> Path:
 _JUNK_DIRS = {"$recycle.bin", "system volume information"}
 
 
+def _migrate_routed(
+    base: Path, max_dirs: int, router,
+) -> "list[tuple[str, str]]":
+    """(beskod 59) Routad migrering: filer under DUBNAMN-mappar
+    (dubbletter/ + dublett/, alla djup) skickas per fil till
+    routerns målmapp. Filer som redan ligger i sin målmapp (t.ex.
+    kanonisk <leverantör>/dublett) röras ALDRIG. Kedjor städas."""
+    moves: "list[tuple[str, str]]" = []
+    seen: set[Path] = set()
+    dub_dirs: list[Path] = []
+    zone: set[Path] = set()
+    stack: list[Path] = [base]
+    checked = 0
+    while stack and checked < max_dirs:
+        current = stack.pop(0)
+        try:
+            resolved = current.resolve()
+        except OSError:
+            continue
+        if resolved in seen:
+            continue
+        seen.add(resolved)
+        checked += 1
+        in_zone = resolved in zone
+        try:
+            for child in sorted(current.iterdir()):
+                if child.is_dir():
+                    try:
+                        child_resolved = child.resolve()
+                    except OSError:
+                        continue
+                    if child.name.casefold() in _JUNK_DIRS:
+                        continue
+                    if child.name.casefold() in _DUB_NAMES:
+                        dub_dirs.append(child)
+                        zone.add(child_resolved)
+                        stack.append(child)
+                        continue
+                    if in_zone:
+                        zone.add(child_resolved)
+                    stack.append(child)
+                    continue
+                if not in_zone:
+                    continue
+                try:
+                    dest_dir = router(child)
+                except Exception:
+                    dest_dir = None
+                if not dest_dir:
+                    continue
+                dest_dir = Path(str(dest_dir))
+                try:
+                    if dest_dir.resolve() == child.parent.resolve():
+                        continue  # redan i sin målmapp
+                except OSError:
+                    pass
+                dest = _collision_free(dest_dir, child.name)
+                try:
+                    dest_dir.mkdir(parents=True, exist_ok=True)
+                    shutil.move(str(child), str(dest))
+                except OSError:
+                    continue
+                moves.append((str(child), str(dest)))
+        except OSError:
+            continue
+    for dub in sorted(dub_dirs, key=lambda p: len(p.parts), reverse=True):
+        if not dub.exists():
+            continue
+        try:
+            for sub, _dirs, _files in os.walk(str(dub), topdown=False):
+                try:
+                    Path(sub).rmdir()
+                except OSError:
+                    pass
+        except OSError:
+            continue
+    return moves
+
+
+def lift_klara_level(
+    export_root: Path | str, supplier_for=None, max_files: int = 1500,
+) -> "list[tuple[str, str]]":
+    """(beskod 59) Tar bort Klara-nivån (beskod 56) ur exportmappen:
+    <export>/Klara/<leverantör>/<år>/ → <export>/<leverantör>/<år>/;
+    Klara/<leverantör>/dubbletter[/…]/ → <export>/<leverantör>/
+    dublett/; Klara/dubbletter[/…]/ (okänd leverantör) routas via
+    ``supplier_for`` (annars "Okänd leverantör"). Lösa filer under
+    en leverantör årarkiveras efter filens datum. Bounded
+    (max_files) — resten nästa start (idempotent). Returnerar
+    [(gammal väg, ny väg), …]."""
+    base = Path(export_root)
+    klara = base / _KLARA_FOLDER_NAME
+    if not klara.is_dir():
+        return []
+    moves: "list[tuple[str, str]]" = []
+    count = 0
+    for dirpath, _dirs, files in os.walk(str(klara)):
+        for name in sorted(files):
+            if count >= max_files:
+                return moves
+            src = Path(dirpath) / name
+            try:
+                rel = src.relative_to(klara)
+            except ValueError:
+                continue
+            parts = rel.parts[:-1]
+            if not parts:
+                # lösa fil direkt i Klara/ — routa per leverantör
+                sup_fn = supplier_for(src) if supplier_for else None
+                sup = supplier_archive_folder_name(str(sup_fn or ""))
+                dest_dir = base / sup / paid_archive_year("", src)
+                try:
+                    dest_dir.mkdir(parents=True, exist_ok=True)
+                except OSError:
+                    continue
+                dest = _collision_free(dest_dir, name)
+                try:
+                    shutil.move(str(src), str(dest))
+                except OSError:
+                    continue
+                moves.append((str(src), str(dest)))
+                count += 1
+                continue
+            first = str(parts[0]).casefold()
+            if first in _DUB_NAMES:
+                sup_fn = supplier_for(src) if supplier_for else None
+                sup = supplier_archive_folder_name(
+                    str(sup_fn or "")
+                )
+                dest_dir = base / sup / DUBLETTE_FOLDER_NAME
+            elif (
+                len(parts) >= 2
+                and str(parts[1]).casefold() in _DUB_NAMES
+            ):
+                sup = supplier_archive_folder_name(str(parts[0]))
+                dest_dir = base / sup / DUBLETTE_FOLDER_NAME
+            elif len(parts) >= 2 and str(parts[1]).isdigit() and len(
+                str(parts[1])
+            ) == 4:
+                sup = supplier_archive_folder_name(str(parts[0]))
+                dest_dir = base / sup / str(parts[1])
+            else:
+                sup = supplier_archive_folder_name(str(parts[0]))
+                dest_dir = base / sup / paid_archive_year("", src)
+            try:
+                dest_dir.mkdir(parents=True, exist_ok=True)
+            except OSError:
+                continue
+            dest = _collision_free(dest_dir, name)
+            try:
+                shutil.move(str(src), str(dest))
+            except OSError:
+                continue
+            moves.append((str(src), str(dest)))
+            count += 1
+    # Tomt Klara-träd bort (filer kvar → mappen lever → nästa start)
+    for sub, _d, _f in os.walk(str(klara), topdown=False):
+        try:
+            Path(sub).rmdir()
+        except OSError:
+            pass
+    return moves
+
+
+def flatten_export_duplicates(
+    export_root: Path | str, supplier_for=None, max_files: int = 800,
+) -> "list[tuple[str, str]]":
+    """(beskod 59) Städar exportmappens dublett-mappar så strukturen
+    är EXAKT <leverantör>/dublett (och <leverantör>/<år> för betalda):
+    gamla dubbletter/-mappar (alla djup — även dubbletter/dubbletter),
+    rot-nivåns dubbletter/dublett och kapslade dublett-kedjor plattas
+    per leverantör via ``supplier_for`` (annars "Okänd leverantör").
+    Kanoniska <leverantör>/dublett röras ej. Bounded (max_files);
+    idempotent. Returnerar [(gammal väg, ny väg), …]."""
+    base = Path(export_root)
+    if not base.is_dir():
+        return []
+    try:
+        base_res = base.resolve()
+        klara_res = (base / _KLARA_FOLDER_NAME).resolve()
+    except OSError:
+        return []
+    # 1) samla kedjor som ska tömmas (kanoniska <lev>/dublett står kvar)
+    route_dirs: set[Path] = set()
+    for dirpath, dirs, _files in os.walk(str(base)):
+        current = Path(dirpath)
+        try:
+            if current.resolve() == klara_res:
+                dirs[:] = []  # Klara tas av lift_klara_level
+                continue
+        except OSError:
+            pass
+        for name in list(dirs):
+            cf = name.casefold()
+            if cf not in _DUB_NAMES:
+                continue
+            child = current / name
+            try:
+                cres = child.resolve()
+            except OSError:
+                continue
+            canonical = (
+                cf == DUBLETTE_FOLDER_NAME
+                and child.parent.name.casefold() not in _DUB_NAMES
+                and child.parent != base
+                and child.parent.parent.resolve() == base_res
+            )
+            if not canonical:
+                route_dirs.add(cres)
+    if not route_dirs:
+        return []
+    # 2) töm kedjorna rekursivt — per leverantör
+    moves: "list[tuple[str, str]]" = []
+    count = 0
+    for rd in sorted(route_dirs, key=lambda q: len(q.parts)):
+        for dirpath, _dirs, files in os.walk(str(rd)):
+            for name in sorted(files):
+                if count >= max_files:
+                    return moves
+                src = Path(dirpath) / name
+                sup_fn = supplier_for(src) if supplier_for else None
+                sup = supplier_archive_folder_name(str(sup_fn or ""))
+                dest_dir = base / sup / DUBLETTE_FOLDER_NAME
+                try:
+                    if dest_dir.resolve() == src.parent.resolve():
+                        continue
+                    dest_dir.mkdir(parents=True, exist_ok=True)
+                except OSError:
+                    continue
+                dest = _collision_free(dest_dir, name)
+                try:
+                    shutil.move(str(src), str(dest))
+                except OSError:
+                    continue
+                moves.append((str(src), str(dest)))
+                count += 1
+    return moves
+
+
+def prune_empty_dirs(
+    export_root: Path | str, max_dirs: int = 400,
+) -> int:
+    """(beskod 59) Städar exportmappen så strukturen är som den ska:
+    tomma Klara-/dubbletter-/dublett-mappar (och HELA deras tomma
+    delträd — gamla kedje-namn som "gamla"/årsmappar i en kedja
+    likaså) + tomma årsmappar. Tar ALDRIG bort mappar med filer,
+    aldrig exportroten själv. Bounded walk. Returnerar antal
+    borttagna mappar."""
+    base = Path(export_root)
+    if not base.is_dir():
+        return 0
+    # 1) zon = hela delträd under Klara-/dublett-/dubbletter-namn
+    zone: set[Path] = set()
+    stack: list[tuple[Path, bool]] = [(base, False)]
+    checked = 0
+    while stack and checked < max_dirs:
+        current, in_zone = stack.pop()
+        checked += 1
+        name_cf = (
+            current.name.casefold() if current != base else ""
+        )
+        here_zone = (
+            in_zone or name_cf in _DUB_NAMES or name_cf == "klara"
+        )
+        if here_zone and current != base:
+            try:
+                zone.add(current.resolve())
+            except OSError:
+                pass
+        try:
+            for child in current.iterdir():
+                if child.is_dir():
+                    stack.append((child, here_zone))
+        except OSError:
+            continue
+    if not zone:
+        return 0
+    # 2) ta bort TOMMA mappar — zon-mappar + namngivna (årsmappar)
+    removed = 0
+    checked = 0
+    for dirpath, _dirs, _files in os.walk(str(base), topdown=False):
+        checked += 1
+        if checked > max_dirs:
+            break
+        current = Path(dirpath)
+        if current == base:
+            continue
+        name_cf = current.name.casefold()
+        try:
+            in_zone = current.resolve() in zone
+        except OSError:
+            in_zone = False
+        if not (
+            in_zone
+            or name_cf in _DUB_NAMES
+            or name_cf == "klara"
+            or (name_cf.isdigit() and len(name_cf) == 4)
+        ):
+            continue
+        try:
+            next(current.iterdir())
+            continue  # inte tom — rör ej
+        except StopIteration:
+            pass
+        except OSError:
+            continue
+        try:
+            current.rmdir()
+            removed += 1
+        except OSError:
+            pass
+    return removed
+
+
 def migrate_duplicate_folders(
     root: Path | str, max_dirs: int = 600,
     target_dir: Path | str | None = None,
+    router: "Callable[[Path], Path | None] | None" = None,
 ) -> "list[tuple[str, str]]":
     """(beskod 50/51) Rättar gammal kapsling — FLYTTA ALLT redan nu.
 
     Gamla versioner skapade ``dubbletter/dubbletter/…``-kedjor och
     ``dubbletter/<år>/``. Allt innehåll under alla dubbletter-mappar
     i ``root`` flyttas till dubblett-mappen (EN nivå): som standard
-    ``<root>/dubbletter/``, eller ``target_dir`` (beskod 56:
-    ``<exportmappen>/Klara/dubbletter/`` i exportmappen). Tomma
+    ``<root>/dubbletter/``, eller ``target_dir`` (beskod 56),
+    eller per fil via ``router`` (beskod 59: filen → dess
+    leverantörs ``<exportmapp>/<leverantör>/dublett/``). Tomma
     mappar tas bort. Idempotent: filer direkt i målmappen rörs
-    aldrig (men undermappar i den plattas ut); ett nytt anrop utan
-    gamla kedjor returnerar []. Bounded walk (max_dirs). Returnerar
-    [(gammal väg, ny väg), …] i flyttordning.
+    aldrig (men undermappar i den plattas ut); filer som routern
+    placerar i deras nuvarande mapp rörs aldrig; ett nytt anrop
+    utan gamla kedjor returnerar []. Bounded walk (max_dirs).
+    Returnerar [(gammal väg, ny väg), …] i flyttordning.
     """
     base = Path(root)
     if not base.is_dir():
         return []
+    if router is not None:
+        return _migrate_routed(
+            base, max_dirs=max_dirs, router=router,
+        )
     target = (
         Path(str(target_dir)) if target_dir
         else base / DUPLICATE_FOLDER_NAME
@@ -432,9 +758,11 @@ def remove_empty_year_folders(
 
 
 def _inside_duplicate_folder(src: Path) -> bool:
-    """Sant när filen redan ligger under en dubbletter/-mapp."""
+    """Sant när filen redan ligger under en dubbletter/- eller
+    dublett/-mapp (beskod 59: båda namnen känns igen — gamla
+    kedjor likaså, inget flyttas någonsin djupare)."""
     return any(
-        part.lower() == DUPLICATE_FOLDER_NAME for part in src.parts[:-1]
+        part.casefold() in _DUB_NAMES for part in src.parts[:-1]
     )
 
 
@@ -442,7 +770,8 @@ def archive_duplicate_copy(
     path: Path | str, invoice_date: str = "",
     base_dir: Path | str | None = None,
 ) -> str:
-    """Flyttar en dubblettkopia till ``<mapp>/dubbletter/``.
+    """Flyttar en dubblettkopia till ``<bas>/dublett/`` (beskod 59
+    — per leverantör; ``bas`` är leverantörens mapp i exportmappen).
 
     Användarkrav (besked 50/51): EN enda mapp — ``dubbletter``
     DIREKT i importmappens rot (ingen Arkiv-parent) — INGA
@@ -469,9 +798,11 @@ def archive_duplicate_copy(
         return str(src)
     try:
         base = Path(str(base_dir)) if base_dir else src.parent
-        # (beskod 50/51) EN enda mapp: dubbletter DIREKT i
-        # importmappen — inga årsundermappar, ingen Arkiv-parent.
-        dest_dir = base / DUPLICATE_FOLDER_NAME
+        # (beskod 50/51/59) EN enda mapp PER LEVERANTÖR: dublett/
+        # direkt under leverantörens mapp i exportmappen
+        # (<bas> = <exportmapp>/<leverantör>) — inga
+        # årsundermappar, ingen Arkiv-parent, ingen kapsling.
+        dest_dir = base / DUBLETTE_FOLDER_NAME
         dest_dir.mkdir(parents=True, exist_ok=True)
         dest = dest_dir / src.name
         counter = 2

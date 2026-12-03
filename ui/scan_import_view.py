@@ -5148,11 +5148,13 @@ class ScanImportView(QWidget):
         QTimer.singleShot(0, self._sweep_step)
 
     def _sweep_phase_migrate(self, app, watch) -> None:
-        """Fas 1 (beskod 50/51/56): gamla Arkiv-/dubblett-kedjor
-        plattas ut — betalda ur Arkiv, dubbletter till
-        <exportmappen>/Klara/dubbletter/ via target_dir; registren
-        (processed/parkerade + fakturabilagor) synkas i samma
-        vända. Bunden (max 600 kataloger per hjälp) så fasen
+        """Fas 1 (beskod 50/51/56/59): gamla Arkiv-/dubblett-kedjor
+        plattas ut — betalda ur Arkiv, dubbletter routade PER
+        LEVERANTÖR till <exportmapp>/<leverantör>/dublett/; dessutom
+        städas exportmappen varje start: Klara-nivån lyfts bort,
+        dubbletter/dubbletter-kedjor plattas, tomma mappar städas.
+        Registren (processed/parkerade + fakturabilagor) synkas i
+        samma vända. Bunden (max 600 kataloger per hjälp) så fasen
         aldrig tar slut på filer."""
         try:
             all_moves = []
@@ -5166,16 +5168,51 @@ class ScanImportView(QWidget):
                     lift_arkiv_folder,
                     migrate_duplicate_folders,
                 )
-            # (beskod 56) dubbletter hamnar i EN mapp i exportmappen:
-            # <exportmappen>/Klara/dubbletter/ — gamla kedjor plattas
-            # dit via target_dir.
-            dup_target = ""
-            klara_dup = getattr(app, "klara_duplicates_dir", None)
-            if callable(klara_dup):
+            # (beskod 59) per-leverantör-routing: filväg → leverantör
+            # ur registren (betalda + arkiv) — gamla dubblett-kedjor
+            # och Klara-restplatter flyttas till RÄTT leverantör.
+            sup_map = {}
+            for engine in (
+                getattr(app, "invoices", None),
+                getattr(app, "_archive", None),
+            ):
+                all_fn = getattr(engine, "all", None)
+                if not callable(all_fn):
+                    continue
                 try:
-                    dup_target = str(klara_dup() or "")
+                    for rec in (all_fn() or ()):
+                        att = str(
+                            (rec or {}).get("attachment", "") or ""
+                        ).strip()
+                        if att:
+                            sup_map[att.casefold()] = str(
+                                (rec or {}).get("supplier", "") or ""
+                            ).strip()
                 except Exception:
-                    dup_target = ""
+                    continue
+
+            def _supplier_for(fp):
+                return sup_map.get(str(fp).casefold(), "")
+
+            def _dup_router(fp):
+                # fil → <exportmapp>/<leverantör>/dublett/
+                dir_fn = getattr(app, "supplier_paid_dir", None)
+                sup = _supplier_for(fp) or "Okänd leverantör"
+                base = ""
+                if callable(dir_fn):
+                    try:
+                        base = str(dir_fn(sup) or "")
+                    except Exception:
+                        base = ""
+                if not base:
+                    return None
+                d = Path(base) / "dublett"
+                try:
+                    d.mkdir(parents=True, exist_ok=True)
+                except OSError:
+                    return None
+                return d
+
             for entry in list(getattr(watch, "folders", None) or []):
                 root_path = str(
                     (entry or {}).get("path", "") or ""
@@ -5184,8 +5221,40 @@ class ScanImportView(QWidget):
                     continue
                 all_moves.extend(lift_arkiv_folder(root_path))
                 all_moves.extend(migrate_duplicate_folders(
-                    root_path, target_dir=dup_target or None
+                    root_path, router=_dup_router
                 ))
+            # (beskod 59) STÄDA ALLTID exportmappen: Klara-nivån
+            # (beskod 56) lyfts bort, gamla dubbletter-kedjor — även
+            # dubbletter/dubbletter — plattas per leverantör, tomma
+            # mappar städas. ALLT (även det som redan flyttats till
+            # gamla mappar) hamnar i <exportmapp>/<lev>/<år|dublett>.
+            export_root = ""
+            edir_fn = getattr(app, "export_dir", None)
+            if callable(edir_fn):
+                try:
+                    export_root = str(edir_fn() or "")
+                except Exception:
+                    export_root = ""
+            if export_root:
+                try:
+                    from ui.duplicate_archive import (
+                        flatten_export_duplicates,
+                        lift_klara_level,
+                        prune_empty_dirs,
+                    )
+                except ImportError:
+                    from duplicate_archive import (
+                        flatten_export_duplicates,
+                        lift_klara_level,
+                        prune_empty_dirs,
+                    )
+                all_moves.extend(lift_klara_level(
+                    export_root, supplier_for=_supplier_for
+                ))
+                all_moves.extend(flatten_export_duplicates(
+                    export_root, supplier_for=_supplier_for
+                ))
+                prune_empty_dirs(export_root)
             if all_moves:
                 sync = getattr(watch, "sync_moved_paths", None)
                 if callable(sync):
@@ -5234,8 +5303,10 @@ class ScanImportView(QWidget):
                                 except Exception:
                                     pass
                 log.info(
-                    "DUBB-FLYTT: %d filer ur gamla Arkiv-/dubblett-"
-                    "kedjor, %d registerposter följde med",
+                    "DUBB-FLYTT: %d filer till "
+                    "<exportmapp>/<leverantör>/<år|dublett> "
+                    "(gamla Arkiv-/Klara-/dubblett-kedjor), "
+                    "%d registerposter följde med",
                     len(all_moves), relocated,
                 )
         except Exception as exc:

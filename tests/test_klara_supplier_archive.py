@@ -1,17 +1,14 @@
-"""Klara per leverantör + valbar exportmapp (beskod 56).
+"""Per leverantör + valbar exportmapp (beskod 56 + 59).
 
 Användaren: "varje leverantör ska få sin egen mapp och inuti den
 arkiveras per år", "ska kunna välja exportmapp i inställningar",
 "även alla tidigare markerade som betalda ska flyttas + dubbleter
-ska flyttas till egen mapp".
-
-Ny struktur: <exportmapp>/Klara/<leverantör>/<år>/ (alla klara,
-per leverantör, årsarkiverade) + <exportmapp>/Klara/dubbletter/
-(alla dubbletter, EN mapp). Exportmappen väljs i Inställningar
-(settings["export_path"], valfri mapp) och används av PDF-export,
-data-export och Klara-arkivet. Svepet flyttar alla tidigare
-betalda (B-delen) och plattar gamla dubblett-kedjor till
-Klara/dubbletter (target_dir); tomma årsmappar städas bort.
+ska flyttas till egen mapp" och (beskod 59): "ej mer än så" —
+strukturen är EXAKT <exportmapp>/<leverantör>/<år> (årsarkiv) +
+<exportmapp>/<leverantör>/dublett; INGEN Klara-nivå. Svepet
+flyttar alla tidigare betalda, routar gamla dubblett-kedjor per
+leverantör och städar exportmappen varje start (Klara-nivån
+lyfts bort, kedjor plattas, tomma mappar städas).
 
 supplier_archive_folder_name + migrate(target_dir) +
 remove_empty_year_folders är Qt-fria → FUNKTIONELLA tester;
@@ -134,18 +131,22 @@ def test_regular_folders_untouched(tmp_path):
 # ── Kopplings-lås (Qt-filer kan inte importeras i sandboxen) ────────
 
 
-def test_app_uses_klara_per_supplier_and_export_dir():
+def test_app_uses_supplier_paid_dir_and_export_dir():
+    """(beskod 59) Leverantörens mapp DIREKT i exportmappen —
+    ingen Klara-nivå; per leverantör årsarkiv + dublett inuti."""
     t = APP.read_text(encoding="utf-8")
     assert "def export_dir(self)" in t
-    assert 'self.export_dir() / "Klara" / folder' in t
+    assert "def supplier_paid_dir(self" in t
+    assert 'self.export_dir() / folder' in t
     assert "_supplier_folder(supplier_name)" in t
-    assert "<leverantör>/<år>/ (beskod 56" in t
-    assert "def klara_duplicates_dir(self)" in t
-    assert 'self.export_dir() / "Klara" / "dubbletter"' in t
+    assert "<leverantör>/<år>/ (beskod 59" in t
+    assert "def supplier_for_file(self" in t
     assert "def _apply_export_base(self)" in t
     assert 'if key == "export_path":' in t
     # gamla confine-under-export-vägarna borta
     assert 'confine_under("exports", self.settings.get' not in t
+    # Klara-nivån (beskod 56) borta som målväg i app-kärnan
+    assert '"Klara" / folder' not in t
 
 
 def test_helpers_get_set_export_base():
@@ -155,19 +156,27 @@ def test_helpers_get_set_export_base():
     assert "if _EXPORT_BASE_OVERRIDE is not None:" in t
 
 
-def test_watch_targets_klara_dubbletter_with_fallback():
+def test_watch_targets_supplier_dublett_with_fallback():
+    """(beskod 59) dubbletten → <exportmapp>/<leverantör>/dublett/."""
     t = WATCH.read_text(encoding="utf-8")
     dup = t[t.index("def _archive_duplicate_copy"):t.index(
         "def _archive_existing_registered_original"
     )]
-    assert 'getattr(self._app, "klara_duplicates_dir", None)' in dup
+    assert 'getattr(self._app, "supplier_paid_dir", None)' in dup
+    assert 'or "Okänd leverantör"' in dup
     assert "self.root_for_path(path) or None" in dup
 
 
-def test_sweep_passes_target_and_cleans_years():
+def test_sweep_routes_per_supplier_and_tides_export():
+    """(beskod 59) routad migrering + STÄDA ALLTID exportmappen."""
     t = VIEW.read_text(encoding="utf-8")
-    assert "target_dir=dup_target or None" in t
-    assert 'getattr(app, "klara_duplicates_dir", None)' in t
+    assert "router=_dup_router" in t
+    assert "def _dup_router(" in t
+    assert 'getattr(app, "supplier_paid_dir", None)' in t
+    assert "lift_klara_level(" in t
+    assert "flatten_export_duplicates(" in t
+    assert "prune_empty_dirs(export_root)" in t
+    assert "STÄDA ALLTID exportmappen" in t
     assert "cleaned_dirs += remove_empty_year_folders(root_path)" in t
 
 

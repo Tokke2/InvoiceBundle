@@ -35,9 +35,9 @@ def test_paid_sort_targets_klara_in_export_folder():
     build = t[t.index("def _sort_paid_original"):t.index(
         "def mark_paid"
     )]
-    # (beskod 56/58) basen lever i klara_supplier_dir (spärrad)
-    assert "self.klara_supplier_dir(" in build
-    assert "<leverantör>/<år>/ (beskod 56" in build
+    # (beskod 59) basen lever i supplier_paid_dir (spärrad)
+    assert "self.supplier_paid_dir(" in build
+    assert "<leverantör>/<år>/ (beskod 59" in build
     # fallback till bevakad rot (beskod 51) när Klara-basen saknas
     assert "watched_root_lookup" in build
 
@@ -64,6 +64,9 @@ def test_sweep_never_rescues_completed_invoices():
     i_status = sweep.index('status = str(rec.get("status"')
     i_folder = sweep.index("folder = (")
     assert i_status < i_folder
+    # (beskod 59) per-leverantör-router + export-städning varje start
+    assert "router=_dup_router" in sweep
+    assert "prune_empty_dirs(export_root)" in sweep
 
 
 def test_changed_files_still_compile():

@@ -3446,9 +3446,9 @@ class InvoiceEngine:
     def _sort_paid_original(
         self, rid: str, rec: dict, *, archived: bool = False,
     ) -> None:
-        """KLARA fakturors original (Betald/Arkiverad) samlas i EN
-        årsarkiverad mapp PER LEVERANTÖR: <exportmappen>/Klara/
-        <leverantör>/<år>/ (beskod 56, användarens val) — fallback
+        """KLARA fakturors original (Betald/Arkiverad) årsarkiveras
+        PER LEVERANTÖR i vald exportmapp: <exportmappen>/
+        <leverantör>/<år>/ (beskod 59, användarens mall) — fallback
         bevakad rot (beskod 51). Fel får aldrig stoppa markeringen —
         bilagevägen uppdateras i registret (med återställning om den
         inte kan sparas)."""
@@ -3464,21 +3464,22 @@ class InvoiceEngine:
         # vald i Inställningar — betalda stannar där de ligger.
         if not self.export_dir_chosen():
             log.debug(
-                "Klara: ingen exportmapp vald — %s stannar orörd", src,
+                "Leverantörsmapp: ingen exportmapp vald — %s "
+                "stannar orörd", src,
             )
             return
-        # (beskod 55/56) ALLA KLARA (Betald/Arkiverad) original
-        # samlas i EN mapp — årsarkiverade PER LEVERANTÖR:
-        # <exportmappen>/Klara/<leverantör>/<år>/ — oavsett vilken
-        # importmapp filen kom från. Fallback: bevakad rot
-        # (beskod 51) om exportmappen inte kan användas.
+        # (beskod 55/56/59) ALLA KLARA (Betald/Arkiverad) original
+        # årsarkiveras PER LEVERANTÖR: <exportmappen>/<leverantör>/
+        # <år>/ — oavsett vilken importmapp filen kom från.
+        # Fallback: bevakad rot (beskod 51) om exportmappen inte
+        # kan användas.
         base_dir = ""
         try:
-            base_dir = self.klara_supplier_dir(
+            base_dir = self.supplier_paid_dir(
                 str(rec.get("supplier", "") or "")
             )
         except Exception as exc:
-            log.warning("Klara-bas kunde inte byggas: %s", exc)
+            log.warning("Leverantörsmapp kunde inte byggas: %s", exc)
         if not base_dir:
             lookup = getattr(self, "watched_root_lookup", None)
             if callable(lookup):
@@ -3529,9 +3530,9 @@ class InvoiceEngine:
         (då med status Betald via mark_exported_paid). Markera
         betald ensam flyttar alltså aldrig posten ur
         huvudregistret. Originalbilagan flyttas till
-        Klara/<leverantör>/<år>/ (beskod 56) FÖRST när en
-        exportmapp är vald i Inställningar (beskod 58) — annars
-        stannar den kvar orörd."""
+        <leverantör>/<år>/ i vald exportmapp (beskod 56/59) FÖRST
+        när en exportmapp är vald i Inställningar (beskod 58) —
+        annars stannar den kvar orörd."""
         date = payment_date or datetime.date.today().isoformat()
         count = 0
         for rid in ids:
@@ -4898,7 +4899,7 @@ class FakturaApp:
             self._export_dir_cache = None
             self._export_dir_ready = False
             self._export_fail_until = 0.0
-            self._klara_dup_cache = ""
+            self._supplier_dir_cache = {}
             self._apply_export_base()
 
     # ── Exportmapp (beskod 55/56 — valbar i Inställningar) ──────────
@@ -4909,26 +4910,59 @@ class FakturaApp:
         dubbletter stannar där de ligger)."""
         return export_path_chosen(self.settings.get("export_path", ""))
 
-    def klara_supplier_dir(self, supplier_name: str) -> str:
-        """(beskod 56/58) Klara-basen för EN leverantör:
-        <exportmappen>/Klara/<leverantör>. "" när ingen exportmapp
+    def supplier_paid_dir(self, supplier_name: str) -> str:
+        """(beskod 58/59) Leverantörens mapp i VALD exportmapp:
+        <exportmappen>/<leverantör> — betalda årarkiveras i
+        <leverantör>/<år>/ och dubbletter hamnar i
+        <leverantör>/dublett/ under den. "" när ingen exportmapp
         är vald (beskod 58) eller mappen inte kan skapas —
-        uppringaren faller isåfall tillbaka till bevakad rot."""
+        uppringaren faller isåfall tillbaka till bevakad rot.
+        Cachad per leverantör (beskod 57): mkdir EN gång."""
         if not self.export_dir_chosen():
             return ""
+        supplier_name = str(supplier_name or "").strip()
+        cache = getattr(self, "_supplier_dir_cache", None)
+        if cache is None:
+            cache = self._supplier_dir_cache = {}
+        if supplier_name in cache:
+            return cache[supplier_name]
         try:
-            supplier_name = str(supplier_name or "").strip()
             folder = (
                 _supplier_folder(supplier_name)
                 if _supplier_folder is not None
                 else "Okänd leverantör"
             )
-            d = self.export_dir() / "Klara" / folder
+            d = self.export_dir() / folder
             d.mkdir(parents=True, exist_ok=True)
-            return str(d)
+            cache[supplier_name] = str(d)
+            return cache[supplier_name]
         except OSError as exc:
-            log.warning("Klara/<leverantör>: %s", exc)
+            log.warning("Exportmapp/<leverantör>: %s", exc)
             return ""
+
+    def supplier_for_file(self, path) -> str:
+        """(beskod 59) Leverantören för en registrerad bilaga (för
+        per-leverantör-routing av gamla filer). "" om ej hittad."""
+        target = str(path or "").strip().casefold()
+        if not target:
+            return ""
+        for engine in (self.invoices, self._archive):
+            all_fn = getattr(engine, "all", None)
+            if not callable(all_fn):
+                continue
+            try:
+                records = all_fn()
+            except Exception:
+                continue
+            for rec in records or ():
+                att = str(
+                    (rec or {}).get("attachment", "") or ""
+                ).strip()
+                if att.casefold() == target:
+                    return str(
+                        (rec or {}).get("supplier", "") or ""
+                    ).strip()
+        return ""
 
     def export_dir(self) -> Path:
         """Exportmappen: settings["export_path"] (valfri mapp, t.ex.
@@ -4969,47 +5003,47 @@ class FakturaApp:
                 self._export_fail_until = now + 60.0
         return confine_under("exports", None)
 
-    def klara_duplicates_dir(self) -> str:
-        """(beskod 56) Dubblett-mappen: <exportmappen>/Klara/
-        dubbletter — EN mapp för alla dubbletter. "" vid fel
-        (uppringaren faller tillbaka till bevakad rot).
-        (beskod 57) CACHAD — skapas EN gång, inte per fil.
-        (beskod 58) "" när ingen exportmapp är vald — inget
-        flyttas alls förrän användaren valt mapp."""
-        if not self.export_dir_chosen():
-            return ""
-        cached = getattr(self, "_klara_dup_cache", "")
-        if cached:
-            return cached
-        try:
-            d = self.export_dir() / "Klara" / "dubbletter"
-            d.mkdir(parents=True, exist_ok=True)
-            self._klara_dup_cache = str(d)
-            return self._klara_dup_cache
-        except OSError as exc:
-            log.warning("Klara/dubbletter: %s", exc)
-            return ""
-
     def _apply_export_base(self) -> None:
         """Synkar PDF-exportens basmapp (ui.invoices_helpers) med
         settings["export_path"] — beskod 56: valbar i Inställningar.
-        (beskod 57) nollställer mapp-cacherna vid start/byte."""
+        (beskod 57) nollställer mapp-cacherna vid start/byte;
+        (beskod 59) skannings-vägen hoppar över exportmappen (betalda
+        original i <leverantör>/<år> ska aldrig skannas om)."""
         self._export_dir_cache = None
         self._export_dir_ready = False
         self._export_fail_until = 0.0
-        self._klara_dup_cache = ""
+        self._supplier_dir_cache = {}
         if _set_export_base is None:
             return
         value = str(
             self.settings.get("export_path", "") or ""
         ).strip()
+        chosen = export_path_chosen(value)
         try:
-            if value and value != "exports":
+            if chosen:
                 _set_export_base(value)
             else:
                 _set_export_base(None)
         except Exception as exc:
             log.warning("export_base %s: %s", value, exc)
+        try:  # (beskod 59) skanningen hoppar över exportmappen
+            try:
+                from ui.watch_folders import (
+                    set_scan_export_skip as _set_skip,
+                )
+            except ImportError:
+                from watch_folders import (
+                    set_scan_export_skip as _set_skip,
+                )
+            skip_dir = ""
+            if chosen:
+                try:
+                    skip_dir = str(self.export_dir())
+                except Exception:
+                    skip_dir = ""
+            _set_skip(skip_dir or None)
+        except Exception as exc:
+            log.warning("scan_export_skip: %s", exc)
 
     def get_all_settings(self) -> dict[str, Any]:
         return self.settings.all()

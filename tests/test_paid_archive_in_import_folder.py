@@ -99,7 +99,7 @@ def test_duplicate_uses_dubbletter_directly_in_import_root(tmp_path):
     src = _mkfile(base / "under" / "kopia.pdf")
     out = archive_duplicate_copy(src, "2023-06-01", base_dir=base)
     # (beskod 51) EN mapp direkt i importmappens rot:
-    assert Path(out) == base / "dubbletter" / "kopia.pdf"
+    assert Path(out) == base / "dublett" / "kopia.pdf"  # beskod 59
     assert not (base / "under" / "dubbletter").exists()
     assert not (base / "Arkiv").exists()
 
@@ -108,7 +108,7 @@ def test_duplicate_without_base_next_to_file(tmp_path):
     src = _mkfile(tmp_path / "valda" / "kopia.pdf")
     out = archive_duplicate_copy(src, "2023-06-01")
     assert Path(out) == (
-        tmp_path / "valda" / "dubbletter" / "kopia.pdf"
+        tmp_path / "valda" / "dublett" / "kopia.pdf"  # beskod 59
     )
 
 

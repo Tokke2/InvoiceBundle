@@ -95,7 +95,7 @@ def test_old_monolithic_sweep_gone():
 def test_export_dir_is_cached():
     t = APP.read_text(encoding="utf-8")
     export = t[t.index("def export_dir(self)"):t.index(
-        "def klara_duplicates_dir(self)"
+        "def _apply_export_base(self)"
     )]
     assert "_export_dir_cache" in export
     assert "_export_dir_ready" in export
@@ -106,13 +106,15 @@ def test_export_dir_is_cached():
     assert 'return confine_under("exports", None)' in export
 
 
-def test_klara_duplicates_dir_is_cached():
+def test_supplier_dir_is_cached():
+    """(beskod 59) leverantörsmappen cachas — mkdir EN gång per
+    leverantör (beskod 57-vakten)."""
     t = APP.read_text(encoding="utf-8")
-    dup = t[t.index("def klara_duplicates_dir(self)"):t.index(
-        "def _apply_export_base(self)"
+    kl = t[t.index("def supplier_paid_dir(self,"):t.index(
+        "def export_dir(self)"
     )]
-    assert "_klara_dup_cache" in dup
-    assert "if cached:" in dup
+    assert "_supplier_dir_cache" in kl
+    assert "if supplier_name in cache:" in kl
 
 
 def test_caches_reset_on_change_and_startup():
@@ -123,7 +125,7 @@ def test_caches_reset_on_change_and_startup():
     # set_setting("export_path") nollställer cacherna
     assert 'if key == "export_path":' in hook
     assert "self._export_dir_cache = None" in hook
-    assert "self._klara_dup_cache" in hook
+    assert "self._supplier_dir_cache = {}" in hook
     start = t.index("def _apply_export_base(self)")
     apply_fn = t[start:t.index("\n    def ", start + 1)]
     assert "nollställer mapp-cacherna" in apply_fn
@@ -139,8 +141,8 @@ def test_sweep_status_i18n_keys():
     assert "Arkivsvep startar" in i
     assert "Archive sweep starting" in i
     assert '"sweep.done":' in i
-    assert "{n} betalda flyttade till Klara" in i
-    assert "{n} paid moved to Klara" in i
+    assert "{n} betalda flyttade till <leverantör>/<år>" in i
+    assert "{n} paid moved to <supplier>/<year>" in i
 
 
 def test_changed_files_still_compile():
