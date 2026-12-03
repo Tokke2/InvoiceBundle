@@ -5055,12 +5055,60 @@ class FakturaApp:
                 self._export_fail_until = now + 60.0
         return confine_under("exports", None)
 
+    # ── (beskod 64) Säkerhetsmarkör för vald exportmapp ─────────────
+
+    def _export_choice_marker_path(self) -> Path:
+        """Markörfilen: data/export_chosen.json (data/ bevaras av
+        uppdateraren — valet överlever ALLTID en uppdatering)."""
+        return DATA_DIR / "export_chosen.json"
+
+    def _read_export_choice_marker(self) -> str:
+        """Läser senast bekräftat val ur markörfilen. Tomt om den
+        saknas/är ogiltig/innehåller ett icke-valt värde."""
+        try:
+            p = self._export_choice_marker_path()
+            if p.is_file():
+                raw = json.loads(
+                    p.read_text(encoding="utf-8")
+                )
+                val = str(
+                    (raw or {}).get("path", "") or ""
+                ).strip()
+                if export_path_chosen(val):
+                    return val
+        except Exception:
+            pass
+        return ""
+
+    def _write_export_choice_marker(self, value: str) -> None:
+        """Sparar vald exportmapp i markörfilen (idempotent). Körs
+        vid varje bekräftat val/start — ALDRIG med ett icke-valt
+        värde (markören nollställs bara av ett NYTT val)."""
+        if not export_path_chosen(value):
+            return
+        try:
+            DATA_DIR.mkdir(parents=True, exist_ok=True)
+            self._export_choice_marker_path().write_text(
+                json.dumps(
+                    {"path": str(value)}, ensure_ascii=False, indent=2
+                )
+                + "\n",
+                encoding="utf-8",
+            )
+        except Exception as exc:
+            log.warning("export_chosen marker: %s", exc)
+
     def _apply_export_base(self) -> None:
         """Synkar PDF-exportens basmapp (ui.invoices_helpers) med
         settings["export_path"] — beskod 56: valbar i Inställningar.
         (beskod 57) nollställer mapp-cacherna vid start/byte;
         (beskod 59) skannings-vägen hoppar över exportmappen (betalda
-        original i <leverantör>/<år> ska aldrig skannas om)."""
+        original i <leverantör>/<år> ska aldrig skannas om).
+        (beskod 64) SJÄLVHELNING: har settings.json tappat valet
+        (gammal bygge som normaliserade sökvägen, korrupt fil som
+        ersatts, manuell ruta) återställs valet från markörfilen i
+        data/ — valet ändras ALDRIG av sig självt, bara av ett nytt
+        val i Inställningar."""
         self._export_dir_cache = None
         self._export_dir_ready = False
         self._export_fail_until = 0.0
@@ -5071,6 +5119,24 @@ class FakturaApp:
             self.settings.get("export_path", "") or ""
         ).strip()
         chosen = export_path_chosen(value)
+        if chosen:
+            # (beskod 64) valet gäller — uppdatera säkerhetsmarkören
+            self._write_export_choice_marker(value)
+        else:
+            saved = self._read_export_choice_marker()
+            if saved:
+                log.warning(
+                    "EXPORTMAPP ÅTERSTÄLLD: settings.json tappade "
+                    "valet → %s (markören i data/, beskod 64)", saved,
+                )
+                try:
+                    self.settings.set("export_path", saved)
+                    value = saved
+                    chosen = True
+                except Exception as exc:
+                    log.warning(
+                        "export_chosen återställning: %s", exc
+                    )
         try:
             if chosen:
                 _set_export_base(value)
