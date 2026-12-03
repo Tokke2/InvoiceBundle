@@ -1816,6 +1816,9 @@ class MainWindow(QMainWindow):
 
         view_class = None
         last_error = ""
+        # (beskod 61) nollställ senaste fel vid nytt laddningsförsök —
+        # en gammal MEMORY-hint ska aldrig misstas för ett nytt fel.
+        self._last_view_error = ""
 
         # Försök 1: normal modulimport (robust: MemoryError →
         # rensa halvfärdigt modulträd + full gc + retry — beskod 30)
@@ -1876,6 +1879,17 @@ class MainWindow(QMainWindow):
                 f"och att alla imports i den är korrekta.\n\n"
                 f"Senaste importfel: {last_error or 'okänt'}"
             )
+            if (last_error or "").startswith("MemoryError"):
+                # (beskod 61) minnespress — ofta övergående: gc +
+                # retry har redan körts (beskod 30); visa en tydlig
+                # vägledning i stället för ett kryptiskt "MemoryError:".
+                err = (
+                    f"MEMORY: {err}\n\n"
+                    "Minnet tog slut när vyn lästes in — oftast "
+                    "övergående. Stäng andra program (eller starta "
+                    "om datorn) och klicka «Försök igen» nedan."
+                )
+            self._last_view_error = err
             log.error(err)
             self._show_view_error(tab_key, err)
             return None

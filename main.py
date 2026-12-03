@@ -2219,6 +2219,17 @@ def _verify_invoices_view(window: Any) -> None:
                 "  2. Finns ui/invoices_helpers.py?\n"
                 "  3. Se loggfilen för importfel"
             )
+            # (beskod 61) minnespress: pekar rakt på lösningen i
+            # stället för att bara räkna upp filnamn
+            last_err = str(
+                getattr(window, "_last_view_error", "") or ""
+            )
+            if "MEMORY" in last_err:
+                watcher_log.error(
+                    "  → Minnet tog slut vid inläsning (MEMORY): "
+                    "stäng andra program eller starta om datorn, "
+                    "klicka sedan «Försök igen» i fliken."
+                )
     except Exception as exc:
         watcher_log.warning("InvoicesView-kontroll: %s", exc)
 
