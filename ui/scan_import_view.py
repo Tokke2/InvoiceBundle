@@ -5155,7 +5155,15 @@ class ScanImportView(QWidget):
                     if not src.is_file():
                         continue
                     supplier = str(rec.get("supplier", "") or "").strip()
-                    folder = watch.watched_folder_for_supplier(supplier)
+                    status = str(rec.get("status", "") or "").strip()
+                    # (beskod 55) KLARA (Betald/Arkiverad) återbryts
+                    # ALDRIG till importmappen — de tillhör Klara-
+                    # arkivet i exportmappen (sorteras nedan).
+                    folder = (
+                        watch.watched_folder_for_supplier(supplier)
+                        if status not in ("Betald", "Arkiverad")
+                        else None
+                    )
                     if folder is not None:
                         try:
                             under = src.resolve().is_relative_to(

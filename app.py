@@ -3419,10 +3419,9 @@ class InvoiceEngine:
     def _sort_paid_original(
         self, rid: str, rec: dict, *, archived: bool = False,
     ) -> None:
-        """Betalda fakturors original årssorteras efter
-        fakturadatumets år (användarkrav, besked 24): Arkiv/<YYYY>/
-        i samma mapp som importmappen (beskod 44 — bevakad rot via
-        watched_root_lookup; annars filens egen mapp). Fel får
+        """KLARA fakturors original (Betald/Arkiverad) samlas i
+        EN årsarkiverad mapp: <exportmappen>/Klara/<år>/ (beskod 55,
+        användarens val) — fallback bevakad rot (beskod 51). Fel får
         aldrig stoppa markeringen — bilagevägen uppdateras i
         registret (med återställning om den inte kan sparas)."""
         if _sort_paid_fn is None or not isinstance(rec, dict):
@@ -3433,15 +3432,26 @@ class InvoiceEngine:
         src = Path(att)
         if not src.is_file():
             return
-        # (beskod 44) Arkiv/ ska ligga i samma mapp som
-        # importmappen — roten tas från bevakade mappar.
-        lookup = getattr(self, "watched_root_lookup", None)
+        # (beskod 55) ALLA KLARA (Betald/Arkiverad) original samlas
+        # i EN mapp: <exportmappen>/Klara/<år>/ — årsarkiverade,
+        # oavsett vilken importmapp filen kom från. Fallback: bevakad
+        # rot (beskod 51) om exportmappen inte kan användas.
         base_dir = ""
-        if callable(lookup):
-            try:
-                base_dir = str(lookup(src) or "")
-            except Exception as exc:
-                log.warning("watched_root_lookup %s: %s", src, exc)
+        try:
+            base_dir = str(
+                confine_under(
+                    "exports", self.settings.get("export_path")
+                ) / "Klara"
+            )
+        except Exception as exc:
+            log.warning("Klara-bas kunde inte byggas: %s", exc)
+        if not base_dir:
+            lookup = getattr(self, "watched_root_lookup", None)
+            if callable(lookup):
+                try:
+                    base_dir = str(lookup(src) or "")
+                except Exception as exc:
+                    log.warning("watched_root_lookup %s: %s", src, exc)
         new_path = _sort_paid_fn(
             src, str(rec.get("date", "") or ""),
             base_dir=base_dir or None,
@@ -4924,6 +4934,10 @@ class FakturaApp:
         try:
             for pdf in export_dir.rglob("*.pdf"):
                 if "Arkiv" in pdf.parts:
+                    continue
+                # (beskod 55) Klara-arkivet (betalda original) är
+                # permanent — flyttas aldrig till gamla-exporter-Arkiv.
+                if "Klara" in pdf.parts:
                     continue
                 try:
                     mtime = datetime.datetime.fromtimestamp(
