@@ -729,11 +729,40 @@ def safe_dirname(name: str) -> str:
     return cleaned.strip().rstrip(".")
 
 
+# (beskod 56) Valbar exportmapp (Inställningar → settings
+# ["export_path"]): app.py synkar valet hit via set_export_base.
+# None = standard (exports/ under app-roten).
+_EXPORT_BASE_OVERRIDE: "Path | None" = None
+
+
+def set_export_base(value: "Path | str | None") -> None:
+    """Sätter vald exportmapp (beskod 56). None återställer
+    standard. Skapar mappen vid behov; ogiltig → standard."""
+    global _EXPORT_BASE_OVERRIDE
+    raw = str(value or "").strip()
+    if not raw:
+        _EXPORT_BASE_OVERRIDE = None
+        return
+    p = Path(raw)
+    if not p.is_absolute():
+        p = BASE_DIR / p
+    p.mkdir(parents=True, exist_ok=True)
+    _EXPORT_BASE_OVERRIDE = p
+
+
 def get_export_base() -> Path:
     """
-    exports/ under app-roten. Aldrig en sökväg utanför appmappen.
-    En symlänk som pekar ut följs inte.
+    Vald exportmapp (beskod 56) eller exports/ under app-roten.
+    Standard: aldrig en sökväg utanför appmappen; en symlänk som
+    pekar ut följs inte. En ANVÄND vald mapp (Inställningar)
+    respekteras exakt som den är.
     """
+    if _EXPORT_BASE_OVERRIDE is not None:
+        try:
+            _EXPORT_BASE_OVERRIDE.mkdir(parents=True, exist_ok=True)
+        except OSError:
+            pass
+        return _EXPORT_BASE_OVERRIDE
     p = BASE_DIR / "exports"
     try:
         if p.is_symlink():

@@ -62,6 +62,23 @@ except ImportError:  # fristående körning utan ui-paketet
         )
     except ImportError:  # pragma: no cover
         _sort_paid_fn = None
+
+try:  # (beskod 56) valbar exportmapp + leverantörs-mappnamn
+    from ui.invoices_helpers import set_export_base as _set_export_base
+    from ui.duplicate_archive import (
+        supplier_archive_folder_name as _supplier_folder,
+    )
+except ImportError:  # fristående körning utan ui-paketet
+    try:
+        from invoices_helpers import (
+            set_export_base as _set_export_base,
+        )
+        from duplicate_archive import (
+            supplier_archive_folder_name as _supplier_folder,
+        )
+    except ImportError:  # pragma: no cover
+        _set_export_base = None
+        _supplier_folder = None
 from typing import Any, Callable
 
 # ═════════════════════════════════════════════════════════════════════
@@ -3419,11 +3436,12 @@ class InvoiceEngine:
     def _sort_paid_original(
         self, rid: str, rec: dict, *, archived: bool = False,
     ) -> None:
-        """KLARA fakturors original (Betald/Arkiverad) samlas i
-        EN årsarkiverad mapp: <exportmappen>/Klara/<år>/ (beskod 55,
-        användarens val) — fallback bevakad rot (beskod 51). Fel får
-        aldrig stoppa markeringen — bilagevägen uppdateras i
-        registret (med återställning om den inte kan sparas)."""
+        """KLARA fakturors original (Betald/Arkiverad) samlas i EN
+        årsarkiverad mapp PER LEVERANTÖR: <exportmappen>/Klara/
+        <leverantör>/<år>/ (beskod 56, användarens val) — fallback
+        bevakad rot (beskod 51). Fel får aldrig stoppa markeringen —
+        bilagevägen uppdateras i registret (med återställning om den
+        inte kan sparas)."""
         if _sort_paid_fn is None or not isinstance(rec, dict):
             return
         att = str(rec.get("attachment", "") or "").strip()
@@ -3432,16 +3450,23 @@ class InvoiceEngine:
         src = Path(att)
         if not src.is_file():
             return
-        # (beskod 55) ALLA KLARA (Betald/Arkiverad) original samlas
-        # i EN mapp: <exportmappen>/Klara/<år>/ — årsarkiverade,
-        # oavsett vilken importmapp filen kom från. Fallback: bevakad
-        # rot (beskod 51) om exportmappen inte kan användas.
+        # (beskod 55/56) ALLA KLARA (Betald/Arkiverad) original
+        # samlas i EN mapp — årsarkiverade PER LEVERANTÖR:
+        # <exportmappen>/Klara/<leverantör>/<år>/ — oavsett vilken
+        # importmapp filen kom från. Fallback: bevakad rot
+        # (beskod 51) om exportmappen inte kan användas.
         base_dir = ""
         try:
+            supplier_name = str(
+                rec.get("supplier", "") or ""
+            ).strip()
+            folder = (
+                _supplier_folder(supplier_name)
+                if _supplier_folder is not None
+                else "Okänd leverantör"
+            )
             base_dir = str(
-                confine_under(
-                    "exports", self.settings.get("export_path")
-                ) / "Klara"
+                self.export_dir() / "Klara" / folder
             )
         except Exception as exc:
             log.warning("Klara-bas kunde inte byggas: %s", exc)
@@ -4383,6 +4408,7 @@ class FakturaApp:
         # ── Settings + autostart ─────────────────────────────────────────
         _t = StageTimer("settings")
         self.settings = SettingsManager(SETTINGS_FILE)
+        self._apply_export_base()
         _t.stop()
 
         # ── Kortkommandon (shortcuts.json) ──────────────────────────────
@@ -4856,6 +4882,59 @@ class FakturaApp:
 
     def set_setting(self, key: str, value: Any) -> None:
         self.settings.set(key, value)
+        if key == "export_path":
+            self._apply_export_base()
+
+    # ── Exportmapp (beskod 55/56 — valbar i Inställningar) ──────────
+
+    def export_dir(self) -> Path:
+        """Exportmappen: settings["export_path"] (valfri mapp, t.ex.
+        på USB-disken) eller <appmappen>/exports som standard.
+        Skapas vid behov; ogiltig inställning → standard."""
+        value = str(
+            self.settings.get("export_path", "") or ""
+        ).strip()
+        if value:
+            p = Path(value)
+            if not p.is_absolute():
+                p = BASE_DIR / p
+            try:
+                p.mkdir(parents=True, exist_ok=True)
+                return p
+            except OSError as exc:
+                log.warning(
+                    "EXPORT_PATH oanvändbar (%s): %s → standard",
+                    value, exc,
+                )
+        return confine_under("exports", None)
+
+    def klara_duplicates_dir(self) -> str:
+        """(beskod 56) Dubblett-mappen: <exportmappen>/Klara/
+        dubbletter — EN mapp för alla dubbletter. "" vid fel
+        (uppringaren faller tillbaka till bevakad rot)."""
+        try:
+            d = self.export_dir() / "Klara" / "dubbletter"
+            d.mkdir(parents=True, exist_ok=True)
+            return str(d)
+        except OSError as exc:
+            log.warning("Klara/dubbletter: %s", exc)
+            return ""
+
+    def _apply_export_base(self) -> None:
+        """Synkar PDF-exportens basmapp (ui.invoices_helpers) med
+        settings["export_path"] — beskod 56: valbar i Inställningar."""
+        if _set_export_base is None:
+            return
+        value = str(
+            self.settings.get("export_path", "") or ""
+        ).strip()
+        try:
+            if value and value != "exports":
+                _set_export_base(value)
+            else:
+                _set_export_base(None)
+        except Exception as exc:
+            log.warning("export_base %s: %s", value, exc)
 
     def get_all_settings(self) -> dict[str, Any]:
         return self.settings.all()
@@ -4899,7 +4978,7 @@ class FakturaApp:
             "app_version": APP_VERSION,
             "platform":    CURRENT_PLATFORM,
         }
-        export_dir = confine_under("exports", self.settings.get("export_path"))
+        export_dir = self.export_dir()  # (beskod 56) valbar mapp
         ts = datetime.datetime.now().strftime("%Y%m%d_%H%M%S")
         path = confine_export_file(
             export_dir / "Data" / datetime.date.today().isoformat()
@@ -4924,7 +5003,7 @@ class FakturaApp:
         if days <= 0:
             return 0
 
-        export_dir = confine_under("exports", self.settings.get("export_path"))
+        export_dir = self.export_dir()  # (beskod 56) valbar mapp
         if not export_dir.exists():
             return 0
 

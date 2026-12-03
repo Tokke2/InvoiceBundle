@@ -5061,12 +5061,24 @@ class ScanImportView(QWidget):
                 from ui.duplicate_archive import (
                     lift_arkiv_folder,
                     migrate_duplicate_folders,
+                    remove_empty_year_folders,
                 )
             except ImportError:
                 from duplicate_archive import (
                     lift_arkiv_folder,
                     migrate_duplicate_folders,
+                    remove_empty_year_folders,
                 )
+            # (beskod 56) dubbletter hamnar i EN mapp i exportmappen:
+            # <exportmappen>/Klara/dubbletter/ — gamla kedjor plattas
+            # dit via target_dir.
+            dup_target = ""
+            klara_dup = getattr(app, "klara_duplicates_dir", None)
+            if callable(klara_dup):
+                try:
+                    dup_target = str(klara_dup() or "")
+                except Exception:
+                    dup_target = ""
             for entry in list(getattr(watch, "folders", None) or []):
                 root_path = str(
                     (entry or {}).get("path", "") or ""
@@ -5074,7 +5086,9 @@ class ScanImportView(QWidget):
                 if not root_path or not Path(root_path).is_dir():
                     continue
                 all_moves.extend(lift_arkiv_folder(root_path))
-                all_moves.extend(migrate_duplicate_folders(root_path))
+                all_moves.extend(migrate_duplicate_folders(
+                    root_path, target_dir=dup_target or None
+                ))
             if all_moves:
                 sync = getattr(watch, "sync_moved_paths", None)
                 if callable(sync):
@@ -5198,6 +5212,25 @@ class ScanImportView(QWidget):
                         "REGISTER-SORT: hoppar över %s (%s): %s",
                         rid, att, exc,
                     )
+        # (beskod 56) tomma årsmappar i importmappen städas bort —
+        # klara filer bor nu i Klara-arkivet i exportmappen
+        # (per leverantör); lösa obetalda ligger kvar i roten.
+        try:
+            cleaned_dirs = 0
+            for entry in list(getattr(watch, "folders", None) or []):
+                root_path = str(
+                    (entry or {}).get("path", "") or ""
+                ).strip()
+                if not root_path or not Path(root_path).is_dir():
+                    continue
+                cleaned_dirs += remove_empty_year_folders(root_path)
+            if cleaned_dirs:
+                log.info(
+                    "DUBB-FLYTT: %d tomma årsmappar borttagna",
+                    cleaned_dirs,
+                )
+        except Exception as exc:
+            log.warning("årsmapp-städning: %s", exc)
         if moved or year_sorted or errors:
             log.info(
                 "REGISTER-SORT: %d original flyttade till importmapp, "

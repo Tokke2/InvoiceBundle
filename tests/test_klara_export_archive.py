@@ -35,9 +35,8 @@ def test_paid_sort_targets_klara_in_export_folder():
     build = t[t.index("def _sort_paid_original"):t.index(
         "def mark_paid"
     )]
-    assert 'confine_under(\n                    "exports"' in build
-    assert "/ \"Klara\"" in build
-    assert "<exportmappen>/Klara/<år>/ (beskod 55" in build
+    assert 'self.export_dir() / "Klara" / folder' in build
+    assert "<leverantör>/<år>/ (beskod 56" in build
     # fallback till bevakad rot (beskod 51) när Klara-basen saknas
     assert "watched_root_lookup" in build
 

@@ -1430,14 +1430,23 @@ class WatchManager(QObject):
         Besked 25: EN dubbletter/-mappnivå; en fil som redan ligger
         under dubbletter/ flyttas ALDRIG djupare (ingen kapsling
         dubbletter/dubbletter/…).
-        Beskod 50/51: dubbletter/ ligger som EN mapp DIREKT i
-        importmappens rot (bevakade mappens rot) — inga
-        årsundermappar, ingen Arkiv-parent, oavsett vilken
-        undermapp kopian hittades i.
+        Beskod 50/51/56: dubbletter/ ligger som EN mapp —
+        <exportmappen>/Klara/dubbletter/ (valbar exportmapp via
+        app.klara_duplicates_dir) — inga årsundermappar, ingen
+        Arkiv-parent, oavsett vilken undermapp kopian hittades i;
+        fallback bevakad rot när exportmappen inte kan användas.
         """
-        base_dir = self.root_for_path(path) or None
+        base_dir = ""
+        lookup = getattr(self._app, "klara_duplicates_dir", None)
+        if callable(lookup):
+            try:
+                base_dir = str(lookup() or "")
+            except Exception as exc:
+                log.warning("klara_duplicates_dir: %s", exc)
+        if not base_dir:
+            base_dir = self.root_for_path(path) or None
         dest = archive_duplicate_copy(
-            path, invoice_date, base_dir=base_dir
+            path, invoice_date, base_dir=base_dir or None
         )
         if dest and _norm_path_key(dest) != _norm_path_key(str(path)):
             log.info(

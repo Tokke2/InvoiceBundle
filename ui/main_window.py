@@ -4289,6 +4289,73 @@ class MainWindow(QMainWindow):
     #  INSTÄLLNINGSFLIKEN  (kortkommandon + plugin-återställning)
     # ══════════════════════════════════════════════════════════════════
 
+    # ── Exportmapp (beskod 56) ──────────────────────────────────────
+
+    def _effective_export_dir(self) -> str:
+        """Den aktuella exportmappen (app.export_dir eller
+        invoices_helpers-standard)."""
+        try:
+            fn = getattr(self._app, "export_dir", None)
+            if callable(fn):
+                return str(fn())
+        except Exception:
+            pass
+        try:
+            from ui.invoices_helpers import get_export_base
+
+            return str(get_export_base())
+        except Exception:
+            return ""
+
+    def _refresh_export_dir_label(self) -> None:
+        try:
+            self._lbl_export_dir.setText(tr(
+                "settings.export_current",
+                path=self._effective_export_dir(),
+            ))
+        except Exception:
+            pass
+
+    def _pick_export_folder(self) -> None:
+        """(beskod 56) Välj exportmapp i Inställningar.
+
+        Spara i settings["export_path"] — används av PDF-export,
+        data-export och Klara-arkivet (betalda per leverantör +
+        dubbletter). Aldrig tyst: statusraden bekräftar valet."""
+        try:
+            from PySide6.QtWidgets import QFileDialog
+
+            picked = QFileDialog.getExistingDirectory(
+                self,
+                tr("settings.export_pick"),
+                self._effective_export_dir() or "",
+            )
+            if not picked:
+                return
+            setter = getattr(self._app, "set_setting", None)
+            if callable(setter):
+                setter("export_path", picked)
+            self._refresh_export_dir_label()
+            try:
+                self.set_status(
+                    tr("settings.export_saved", path=picked), 6000
+                )
+            except Exception:
+                pass
+            log.info(
+                "EXPORTMAPP: vald %s (settings.export_path)", picked,
+            )
+        except Exception as exc:
+            log.warning("export folder pick: %s", exc)
+
+    def _open_export_folder(self) -> None:
+        try:
+            from ui.invoices_helpers import open_folder
+
+            open_folder(self._effective_export_dir())
+        except Exception as exc:
+            log.warning("export folder open: %s", exc)
+
     def _build_settings_panel(self) -> None:
         """
         Bygger Inställningar-flikens innehåll:
@@ -4417,6 +4484,29 @@ class MainWindow(QMainWindow):
         v_donate.addWidget(lbl_donate, stretch=1)
         v_donate.addWidget(btn_donate_settings)
         root.addWidget(box_donate)
+
+        # (beskod 56) Exportmapp — valbar: PDF-exporter, data-export
+        # och Klara-arkivet (betalda per leverantör + dubbletter).
+        box_export = QGroupBox(tr("settings.export_group"))
+        v_export = QHBoxLayout(box_export)
+        v_export.setSpacing(12)
+        self._lbl_export_dir = QLabel()
+        self._lbl_export_dir.setWordWrap(True)
+        self._lbl_export_dir.setProperty("muted", True)
+        self._lbl_export_dir.setStyleSheet("background:transparent;")
+        btn_export_pick = QPushButton(tr("settings.export_pick"))
+        btn_export_pick.setMinimumHeight(36)
+        bind_icon(btn_export_pick, "folder", size=15, theme=cur_theme)
+        btn_export_pick.clicked.connect(self._pick_export_folder)
+        btn_export_open = QPushButton(tr("settings.export_open"))
+        btn_export_open.setMinimumHeight(36)
+        bind_icon(btn_export_open, "folder", size=15, theme=cur_theme)
+        btn_export_open.clicked.connect(self._open_export_folder)
+        v_export.addWidget(self._lbl_export_dir, stretch=1)
+        v_export.addWidget(btn_export_pick)
+        v_export.addWidget(btn_export_open)
+        root.addWidget(box_export)
+        self._refresh_export_dir_label()
 
         # ── Kortkommandon ─────────────────────────────────────────────
         box_keys = QGroupBox(tr("settings.shortcuts"))

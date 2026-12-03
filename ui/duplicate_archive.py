@@ -45,6 +45,24 @@ def paid_archive_year(invoice_date: str, path: Path) -> str:
         return ""
 
 
+def supplier_archive_folder_name(supplier: str) -> str:
+    """(beskod 56) Mappnamn för en leverantör i Klara-arkivet.
+
+    Ogiltiga tecken (<>:"/\\|?*) ersätts med ``_``, inledande/
+    avslutande mellanslag och punkter strippas; tomt/blankt →
+    ``Okänd leverantör``. Qt-fri ren funktion.
+    """
+    name = str(supplier or "").strip()
+    if not name:
+        return "Okänd leverantör"
+    cleaned = "".join(
+        ch if (ch.isalnum() or ch in " -_") else "_"
+        for ch in name
+    )
+    cleaned = cleaned.strip("_")
+    return cleaned or "Okänd leverantör"
+
+
 def find_moved_original(
     raw: str, extra_roots: "list[Path] | tuple[Path, ...]" = (),
     max_dirs: int = 400,
@@ -177,13 +195,15 @@ _JUNK_DIRS = {"$recycle.bin", "system volume information"}
 
 def migrate_duplicate_folders(
     root: Path | str, max_dirs: int = 600,
+    target_dir: Path | str | None = None,
 ) -> "list[tuple[str, str]]":
     """(beskod 50/51) Rättar gammal kapsling — FLYTTA ALLT redan nu.
 
     Gamla versioner skapade ``dubbletter/dubbletter/…``-kedjor och
     ``dubbletter/<år>/``. Allt innehåll under alla dubbletter-mappar
-    i ``root`` flyttas till ``<root>/dubbletter/`` (EN nivå, direkt
-    i importmappen — ingen Arkiv-parent, beskod 51) och tomma
+    i ``root`` flyttas till dubblett-mappen (EN nivå): som standard
+    ``<root>/dubbletter/``, eller ``target_dir`` (beskod 56:
+    ``<exportmappen>/Klara/dubbletter/`` i exportmappen). Tomma
     mappar tas bort. Idempotent: filer direkt i målmappen rörs
     aldrig (men undermappar i den plattas ut); ett nytt anrop utan
     gamla kedjor returnerar []. Bounded walk (max_dirs). Returnerar
@@ -192,7 +212,10 @@ def migrate_duplicate_folders(
     base = Path(root)
     if not base.is_dir():
         return []
-    target = base / DUPLICATE_FOLDER_NAME
+    target = (
+        Path(str(target_dir)) if target_dir
+        else base / DUPLICATE_FOLDER_NAME
+    )
     target.mkdir(parents=True, exist_ok=True)
     moves: "list[tuple[str, str]]" = []
     seen: set[Path] = set()
@@ -347,6 +370,65 @@ def lift_arkiv_folder(
     except OSError:
         pass
     return moves
+
+
+def remove_empty_year_folders(
+    root: Path | str, max_dirs: int = 400,
+) -> int:
+    """(beskod 56) Tar bort TOMMA årsmappar i importmappen.
+
+    Klara filer bor i Klara-arkivet (beskod 55/56) — årsmappar som
+    blivit tomma efter flytten städas bort (endast exakt-tomma
+    4-siffriga mappar; aldrig rekursivt innehåll). Bounded walk.
+    Returnerar antal borttagna mappar.
+    """
+    base = Path(root)
+    if not base.is_dir():
+        return 0
+    removed = 0
+    dirs: list[Path] = []
+    seen: set[Path] = set()
+    stack: list[Path] = [base]
+    checked = 0
+    while stack and checked < max_dirs:
+        current = stack.pop(0)
+        try:
+            resolved = current.resolve()
+        except OSError:
+            continue
+        if resolved in seen:
+            continue
+        seen.add(resolved)
+        checked += 1
+        try:
+            for child in current.iterdir():
+                if child.is_dir() and child.name.casefold() not in (
+                    DUPLICATE_FOLDER_NAME,
+                    PAID_ARCHIVE_FOLDER_NAME.lower(),
+                ):
+                    dirs.append(child)
+                    stack.append(child)
+        except OSError:
+            continue
+    for d in sorted(dirs, key=lambda p: len(p.parts), reverse=True):
+        if (
+            d.name.isdigit()
+            and len(d.name) == 4
+            and d.is_dir()
+        ):
+            try:
+                next(d.iterdir())
+                continue  # inte tom — lämnas
+            except StopIteration:
+                pass
+            except OSError:
+                continue
+            try:
+                d.rmdir()
+                removed += 1
+            except OSError:
+                continue
+    return removed
 
 
 def _inside_duplicate_folder(src: Path) -> bool:
