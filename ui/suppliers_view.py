@@ -4,7 +4,7 @@ from __future__ import annotations
 Fakturabunten — Suppliers View
 ======================================
 Fil    : Fakturabunten_/ui/suppliers_view.py
-Författare : Rickard Längkvist
+Författare : Fakturabunten
 År     : Dynamiskt (auto)
 
 Full CRUD-vy för leverantörshantering.
@@ -31,7 +31,7 @@ Plugin hooks
     register(app)            — fas 1
     register_ui(main_window) — fas 2
 
-Copyright © dynamiskt år Rickard Längkvist
+Copyright © dynamiskt år Fakturabunten
 """
 
 import datetime

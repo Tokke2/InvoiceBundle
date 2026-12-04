@@ -4,7 +4,7 @@ from __future__ import annotations
 FakturaRäknaren — Search Engine
 =====================================
 Fil    : FakturaRäknaren_/ui/core/search.py
-Författare : Rickard Längkvist
+Författare : Fakturabunten
 År     : Dynamiskt (auto)
 
 Ren Python-sökmotor utan UI-beroenden.
@@ -37,7 +37,7 @@ Samarbetar med
 • storage.py             – DataStore.search()
 • pdf_export.py          – söker fakturor vid export
 
-Copyright © dynamiskt år Rickard Längkvist
+Copyright © dynamiskt år Fakturabunten
 """
 
 import datetime
@@ -1241,7 +1241,7 @@ if __name__ == "__main__":
 
     print("=" * 65)
     print("  FakturaRäknaren — Search Engine självtest")
-    print(f"  © {COPYRIGHT_YEAR} Rickard Längkvist")
+    print(f"  © {COPYRIGHT_YEAR} Fakturabunten")
     print("  Fil: FakturaRäknaren_/ui/core/search.py")
     print("=" * 65)
 

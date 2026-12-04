@@ -4,7 +4,7 @@ from __future__ import annotations
 FakturaRäknaren — Scan Import Plugin
 ==========================================
 Fil    : FakturaRäknaren_/plugins/scan_import.py
-Författare : Rickard Längkvist
+Författare : Fakturabunten
 År     : Dynamiskt (auto)
 
 Läser in skannade fakturor (PDF/bild) och föreslår fält som sedan
@@ -28,7 +28,7 @@ Tolkning (svenska fakturor):
 Allt presenteras redigerbart i Import-fliken — inget sparas utan
 användarens bekräftelse. Loggas som SCAN_IMPORT.
 
-Copyright © dynamiskt år Rickard Längkvist
+Copyright © dynamiskt år Fakturabunten
 """
 
 import datetime

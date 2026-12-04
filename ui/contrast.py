@@ -4,7 +4,7 @@ from __future__ import annotations
 FakturaRäknaren — WCAG-kontrastverktyg
 ==============================================
 Fil    : FakturaRäknaren_/ui/contrast.py
-Författare : Rickard Längkvist
+Författare : Fakturabunten
 År     : Dynamiskt (auto)
 
 Tillgänglighetskontroll enligt WCAG 2.1 (idén från PDF reader Pro
@@ -21,7 +21,7 @@ SPEC v2.1, punkt 2.6):
 Används av main_window.resolve_theme() så att ALLA teman (även
 framtida) garanterat är läsbara. Inga beroenden utöver stdlib.
 
-Copyright © dynamiskt år Rickard Längkvist
+Copyright © dynamiskt år Fakturabunten
 """
 
 import datetime
@@ -29,7 +29,7 @@ import logging
 
 log = logging.getLogger("Theme")
 
-COPYRIGHT: str = f"© {datetime.date.today().year} Rickard Längkvist"
+COPYRIGHT: str = f"© {datetime.date.today().year} Fakturabunten"
 
 #: Minsta tillåtna kontrastförhåll (WCAG AA, normal text).
 MIN_RATIO: float = 4.5

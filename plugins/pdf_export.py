@@ -4,7 +4,7 @@ from __future__ import annotations
 FakturaRäknaren — PDF Export Plugin
 =========================================
 Fil    : FakturaRäknaren_/plugins/pdf_export.py
-Författare : Rickard Längkvist
+Författare : Fakturabunten
 År     : Dynamiskt (auto)
 
 Kort huvudfil som importerar allt från:
@@ -44,7 +44,7 @@ Teman
     • dark / light / system / auto — auto löses till dark/light per
       klockslag (07–20 = ljust), system via darkdetect-fallback.
 
-Copyright © dynamiskt år Rickard Längkvist
+Copyright © dynamiskt år Fakturabunten
 """
 
 import datetime
@@ -397,7 +397,7 @@ if __name__ == "__main__":
 
     print("=" * 65)
     print("  FakturaRäknaren – pdf_export.py självtest")
-    print(f"  © {COPYRIGHT_YEAR} Rickard Längkvist")
+    print(f"  © {COPYRIGHT_YEAR} Fakturabunten")
     print(f"  Platform: {get_platform()}")
     print("=" * 65)
 

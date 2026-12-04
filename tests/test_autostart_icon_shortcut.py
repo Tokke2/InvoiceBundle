@@ -323,12 +323,12 @@ def test_failed_shortcut_update_keeps_existing_link_and_rejects_partial_file(
 
 def test_powershell_shortcut_quotes_apostrophes(monkeypatch, tmp_path):
     appmod, mgr = _win_mgr(monkeypatch, tmp_path)
-    monkeypatch.setattr(appmod, "BASE_DIR", tmp_path / "Rickard's program")
-    monkeypatch.setattr(mgr, "_python_exe", r"C:\Users\Rickard's\pythonw.exe")
-    script = mgr._shortcut_powershell(tmp_path / "Rickard's link.lnk")
-    assert "Rickard''s program" in script
-    assert "Rickard''s link.lnk" in script
-    assert "Rickard''s\\pythonw.exe" in script
+    monkeypatch.setattr(appmod, "BASE_DIR", tmp_path / "Anna's program")
+    monkeypatch.setattr(mgr, "_python_exe", r"C:\Users\Anna's\pythonw.exe")
+    script = mgr._shortcut_powershell(tmp_path / "Anna's link.lnk")
+    assert "Anna''s program" in script
+    assert "Anna''s link.lnk" in script
+    assert "Anna''s\\pythonw.exe" in script
     assert "$ErrorActionPreference = 'Stop'" in script
 
 

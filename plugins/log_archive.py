@@ -1,8 +1,8 @@
 # -*- coding: utf-8 -*-
 """Fakturabunten — Daily Log Archive
 
-Författare : Rickard Längkvist
-Copyright © dynamiskt år Rickard Längkvist
+Författare : Fakturabunten
+Copyright © dynamiskt år Fakturabunten
 
 Daily archival for the app's ordinary log streams.
 

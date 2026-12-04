@@ -45,11 +45,13 @@ class LockedDonationConfig:
     locked: bool = True
 
 
-#: Låsta mottagaruppgifter — går ej att ändra i appen eller via settings.
+#: (beskod 67) Personliga mottagaruppgifter är BORTTAGNA ur koden
+#: och git — kanalerna är okonfigurerade. Dialogen visar info-text
+#: (donate.not_configured) tills en mottagare konfigureras igen.
 LOCKED_DONATION: LockedDonationConfig = LockedDonationConfig(
-    swish_number="0721817177",
-    paypal_url="https://paypal.me/Rickard3dPrint",
-    kofi_url="https://ko-fi.com/tokke2",
+    swish_number="",
+    paypal_url="",
+    kofi_url="",
     swish_message="Fakturabunten",
     preset_amounts_sek=(25, 50, 100, 200),
     locked=True,
@@ -63,6 +65,18 @@ DONATE_SWISH_NUMBER: str = LOCKED_DONATION.swish_number
 def locked_donation_config() -> LockedDonationConfig:
     """Returnerar den låsta, skrivskyddade donationskonfigurationen."""
     return LOCKED_DONATION
+
+
+def donation_channels_available() -> bool:
+    """(beskod 67) True först när minst EN donationskanal har en
+    mottagare. Alla tomma → dialogen döljer QR/länkar och visar
+    donate.not_configured i stället."""
+    cfg = LOCKED_DONATION
+    return bool(
+        str(cfg.swish_number or "").strip()
+        or str(cfg.paypal_url or "").strip()
+        or str(cfg.kofi_url or "").strip()
+    )
 
 
 def _parse_positive_sek(value: str | int | float | Decimal | None) -> Optional[Decimal]:
@@ -105,6 +119,8 @@ def swish_qr_payload(
     • mask 6 = belopp (2) + meddelande (4) redigerbara i Swish-appen
     """
     digits = "".join(c for c in (number or "") if c.isdigit())
+    if not digits:
+        return ""  # (beskod 67) ingen mottagare konfigurerad
     if digits.startswith("46") and len(digits) == 11:
         digits = "0" + digits[2:]
     amount_str = format_swish_amount(amount)
@@ -114,7 +130,7 @@ def swish_qr_payload(
 
 
 def format_swish_number(number: str) -> str:
-    """0721817177 → '072-181 71 77' (endast intern hjälpfunktion)."""
+    """'0701234567' → '070-123 45 67' (endast intern hjälpfunktion)."""
     digits = "".join(c for c in (number or "") if c.isdigit())
     if len(digits) == 10:
         return f"{digits[:3]}-{digits[3:6]} {digits[6:8]} {digits[8:]}"
@@ -123,6 +139,8 @@ def format_swish_number(number: str) -> str:
 
 def paypal_donate_url(amount_sek: str | int | float | Decimal | None = None) -> str:
     """Bygger PayPal.me-länk utifrån den låsta mottagaren och valt SEK-belopp."""
+    if not LOCKED_DONATION.paypal_url:
+        return ""  # (beskod 67) ingen kanal konfigurerad
     dec = _parse_positive_sek(amount_sek)
     if dec is None:
         return LOCKED_DONATION.paypal_url
@@ -1358,6 +1376,46 @@ if _QT_AVAILABLE:
                     background-color: {close_hover};
                 }}
             """)
+            self._apply_unconfigured_guard()
+
+        # ── (beskod 67) kanal-guard: tomma kanaler döljer QR/länkar ──
+        _HIDDEN_CHANNEL_OBJECT_NAMES = (
+            "DonateHeroBtnSwish", "DonateHeroBtnPayPal",
+            "DonateHeroBtnKofi", "DonatePayPalBtn", "DonateKofiBtn",
+            "DonateSwishCard", "DonateMethodsCard", "DonateQrBox",
+        )
+
+        def _apply_unconfigured_guard(self) -> None:
+            """Alla kanaler tomma → dölj QR/länk-UI och visa info."""
+            from PySide6.QtWidgets import QPushButton  # guardlokal import
+            if donation_channels_available():
+                return
+            try:
+                names = set(self._HIDDEN_CHANNEL_OBJECT_NAMES)
+                for child in self.findChildren(QPushButton):
+                    if child.objectName() in names:
+                        child.setVisible(False)
+                for name in ("DonateSwishCard", "DonateMethodsCard",
+                             "DonateQrBox"):
+                    for child in self.findChildren(
+                        type(self._swish_card), name
+                    ) if hasattr(self, "_swish_card") else []:
+                        child.setVisible(False)
+                card = getattr(self, "_swish_card", None)
+                parent = card.parentWidget() if card is not None else None
+                if parent is None:
+                    return
+                layout = parent.layout()
+                if layout is None:
+                    return
+                label = QLabel(
+                    tr("donate.not_configured"), parent
+                )
+                label.setObjectName("DonateNotConfigured")
+                label.setWordWrap(True)
+                layout.addWidget(label)
+            except Exception:
+                pass  # guarden får aldrig låsa dialogen
 
         def _update_responsive_direction(self, width: int) -> None:
             direction = (

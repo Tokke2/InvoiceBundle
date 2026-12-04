@@ -554,13 +554,13 @@ jobs:
           if gh release view latest > /dev/null 2>&1; then
             gh release edit latest --latest \
               --title "Fakturabunten — senaste build (latest)" \
-              --notes "Automatisk rullande release av commit ${GITHUB_SHA}. Appen hittar den via Sök ny version — sha jämförs mot build_info.json."
+              --notes "Senaste automatiska bygget. Uppdatera i appen: Hjälp → Sök ny version."
           else
             gh release create latest \
               "$RUNNER_TEMP/InvoiceBundle-latest.zip#InvoiceBundle-latest.zip" \
               --latest \
               --title "Fakturabunten — senaste build (latest)" \
-              --notes "Automatisk rullande release av commit ${GITHUB_SHA}. Appen hittar den via Sök ny version — sha jämförs mot build_info.json."
+              --notes "Senaste automatiska bygget. Uppdatera i appen: Hjälp → Sök ny version."
           fi
           gh release upload latest \
             "$RUNNER_TEMP/InvoiceBundle-latest.zip" --clobber

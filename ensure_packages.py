@@ -6,7 +6,7 @@ som saknas eller är för gammalt mot requirements.txt. Visar en
 förloppsindikator och loggar i appmappen. Paket i den aktiva
 Python-miljön kan även användas av andra program.
 
-Copyright © dynamiskt år Rickard Längkvist
+Copyright © dynamiskt år Fakturabunten
 """
 
 from __future__ import annotations

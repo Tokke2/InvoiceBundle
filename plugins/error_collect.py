@@ -1,8 +1,8 @@
 # -*- coding: utf-8 -*-
 """
 error_collect.py — EN fellogg som samlar alla fel för snabb felsökning.
-Författare : Rickard Längkvist
-Copyright © dynamiskt år Rickard Längkvist
+Författare : Fakturabunten
+Copyright © dynamiskt år Fakturabunten
 
 logs/felsamling.log fylls på två sätt:
 

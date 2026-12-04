@@ -4,7 +4,7 @@ from __future__ import annotations
 FakturaRäknaren — Invoices Helpers
 ========================================
 Fil    : FakturaRäknaren_/ui/invoices_helpers.py
-Författare : Rickard Längkvist
+Författare : Fakturabunten
 År     : Dynamiskt (auto)
 
 Hjälpmodul för invoices_view.py.
@@ -40,7 +40,7 @@ Samarbetar med
 • plugins/pdf_export_helpers.py  – ask_export_payment_date()
 • main.py / ui/main_window.py    – MainWindow, tema-signal
 
-Copyright © dynamiskt år Rickard Längkvist
+Copyright © dynamiskt år Fakturabunten
 """
 
 import datetime

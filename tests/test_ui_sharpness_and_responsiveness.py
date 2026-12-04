@@ -57,7 +57,7 @@ def test_hidpi_vector_icons_logos_qr_and_qss_indicators():
         assert pm_logo.devicePixelRatio() == dpr
         assert pm_logo.width() == int(round(440 * dpr))
 
-        pm_qr = make_qr_pixmap("C0721817177;;Stöd;6", size=132, dpr=dpr)
+        pm_qr = make_qr_pixmap("CXXXXXXXXXX;;Stöd;6", size=132, dpr=dpr)
         assert pm_qr is not None
         assert pm_qr.devicePixelRatio() == dpr
         assert pm_qr.width() >= int(round(100 * dpr))

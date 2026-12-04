@@ -4,7 +4,7 @@ from __future__ import annotations
 FakturaRäknaren — PDF Export Helpers
 ==========================================
 Fil    : FakturaRäknaren_/plugins/pdf_export_helpers.py
-Författare : Rickard Längkvist
+Författare : Fakturabunten
 År     : Dynamiskt (auto)
 
 Hjälpmodul för pdf_export.py.
@@ -26,7 +26,7 @@ Innehåller
   - Nollställs automatiskt efter exporten
   - Frågar igen vid nästa export
 
-Copyright © dynamiskt år Rickard Längkvist
+Copyright © dynamiskt år Fakturabunten
 """
 
 import datetime
@@ -1622,7 +1622,7 @@ class PDFExporter:
             c.drawString(
                 PDF_MARGIN_LEFT, PDF_MARGIN_BOTTOM - 16,
                 to_ascii(
-                    f"(c) {COPYRIGHT_YEAR} Rickard Längkvist"
+                    f"(c) {COPYRIGHT_YEAR} Fakturabunten"
                     f"  |  FakturaRäknaren"
                     f"  |  Exporterad {now_iso()}"
                 ),
@@ -2197,7 +2197,7 @@ class PDFExporter:
         lines += [
             sep,
             "",
-            f"  (c) {COPYRIGHT_YEAR} Rickard Längkvist"
+            f"  (c) {COPYRIGHT_YEAR} Fakturabunten"
             f"  |  FakturaRäknaren",
         ]
         file_path.write_text("\n".join(lines), encoding="utf-8")
@@ -2303,7 +2303,7 @@ class PDFExporter:
         lines += [
             "",
             sep,
-            f"  (c) {COPYRIGHT_YEAR} Rickard Längkvist"
+            f"  (c) {COPYRIGHT_YEAR} Fakturabunten"
             f"  |  FakturaRäknaren",
         ]
         fp.write_text("\n".join(lines), encoding="utf-8")

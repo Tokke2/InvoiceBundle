@@ -4,7 +4,7 @@ from __future__ import annotations
 Fakturabunten — Invoices View
 =====================================
 Fil    : Fakturabunten_/ui/invoices_view.py
-Författare : Rickard Längkvist
+Författare : Fakturabunten
 År     : Dynamiskt (auto)
 
 Huvudvy för leverantörsfakturor.
@@ -49,7 +49,7 @@ Samarbetar med
 • plugins/pdf_export_helpers.py    – ask_export_payment_date()
 • plugins/advanced_logger.py       – loggning
 
-Copyright © dynamiskt år Rickard Längkvist
+Copyright © dynamiskt år Fakturabunten
 """
 
 import datetime

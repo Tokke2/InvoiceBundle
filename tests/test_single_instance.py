@@ -30,7 +30,7 @@ def test_lock_location_is_shared_by_app_copies(tmp_path, monkeypatch):
     second = main._single_instance_lock_path()
     assert first == second
     assert first == (
-        tmp_path / "state" / "RickardLangkvist" / "Fakturabunten"
+        tmp_path / "state" / "Fakturabunten" / "Fakturabunten"
         / main.LOCK_FILE_NAME
     )
 

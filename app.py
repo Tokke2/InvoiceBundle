@@ -4,7 +4,7 @@ from __future__ import annotations
 Fakturabunten — Application Core
 ========================================
 Fil    : Fakturabunten_/app.py
-Författare : Rickard Längkvist
+Författare : Fakturabunten
 År     : Dynamiskt (auto)
 
 Central applikationskärna: data-motorer, settings, plugin-laddare,
@@ -31,7 +31,7 @@ PRINCIPER
 • session_due_date: sätts av main.py EN gång per session, sparas ALDRIG
   i JSON och nollställs automatiskt vid nästa programstart.
 
-Copyright © dynamiskt år Rickard Längkvist
+Copyright © dynamiskt år Fakturabunten
 """
 
 import datetime
@@ -103,14 +103,16 @@ APP_SHORT_NAME: str = "Fakturabunten"
 APP_VERSION: str = "1.0.0"
 
 COPYRIGHT_YEAR: int = datetime.date.today().year
-COPYRIGHT: str = f"© {COPYRIGHT_YEAR} Rickard Längkvist"
+COPYRIGHT: str = f"© {COPYRIGHT_YEAR} Fakturabunten"
 
 #: Låsta donationsuppgifter — speglar LOCKED_DONATION i ui/donate.py och
 #: går inte att ändra via settings.json eller UI.
-DONATE_SWISH: str = "0721817177"   # Låst mottagarnummer (endast Swish-QR)
-DONATE_PAYPAL: str = "https://paypal.me/Rickard3dPrint"
-DONATE_KOFI: str = "https://ko-fi.com/tokke2"
-DONATE_BMC: str = "https://ko-fi.com/tokke2"  # bakåtkompat: BMC → Ko-fi
+# (beskod 67) Personliga donationsmottagare är BORTTAGNA ur koden
+# och git — kanalerna är okonfigurerade; dialogen visar info-text.
+DONATE_SWISH: str = ""
+DONATE_PAYPAL: str = ""
+DONATE_KOFI: str = ""
+DONATE_BMC: str = ""
 
 #: Bakåtkompatibilitet (äldre kod/plugins som använder DONATE_URL).
 DONATE_URL: str = DONATE_PAYPAL

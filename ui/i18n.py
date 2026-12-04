@@ -376,6 +376,10 @@ _STRINGS: dict[str, dict[str, str]] = {
     # ── Donation ─────────────────────────────────────────────────────
     "donate.title": {"sv": "💖 Stöd Fakturabunten", "en": "💖 Support InvoiceBundle"},
     "donate.window_title": {"sv": "Fakturabunten — Stöd & donationer", "en": "InvoiceBundle — Support & donations"},
+    "donate.not_configured": {
+        "sv": "Ingen donationsmottagare är konfigurerad.",
+        "en": "No donation recipient is configured.",
+    },
     "donate.eyebrow": {"sv": "✨ GRATIS · REKLAMFRITT · LÅST MOTTAGARE", "en": "✨ FREE · AD-FREE · LOCKED RECIPIENT"},
     "donate.hero_sub": {
         "sv": "Frivilliga donationer för fortsatt utveckling av en lokal, helt reklamfri fakturaapp.",
@@ -528,8 +532,8 @@ _STRINGS: dict[str, dict[str, str]] = {
     "about.close": {"sv": "✖  Stäng", "en": "✖  Close"},
 
     "about.body_html": {
-        "sv": "<h2 style='color:#58a6ff'>{app}</h2><p><b>Version {version}</b> · Modern lokal fakturahantering för Windows, Linux och macOS.</p><p><b>© {year} Rickard Längkvist</b> · Fri att använda privat och kommersiellt (se <code>LICENSE</code>).</p><hr><h3>Vad programmet gör</h3><p>Registrerar leverantörsfakturor och kreditfakturor, summerar Fakturor (+) / Krediter (−) / <b>ATT BETALA</b>, håller koll på förfallodatum och exporterar betallistor till PDF — helt lokalt på din dator, utan prenumeration.</p><h3>Hur det funkar</h3><ol><li>Välj leverantör i rullistan (favoriter ★ överst).</li><li>Registrera faktura: fakturanummer + belopp. + = faktura, − = kreditfaktura.</li><li>Exportera ALLA aktiva till PDF — betalningsdatum frågas alltid innan export och nollställs efteråt.</li><li>Exporthistorik: återställ arkiverade fakturor, öppna PDF eller mapp.</li></ol><h3>Stöd utvecklingen 💖</h3><p>💚 Swish: <b>Swish QR-kod under Hjälp → Donationer…</b> (låst mottagare, Swish-standard)<br>🅿️ PayPal: {paypal}<br>☕ Ko-fi: {kofi}</p><hr><p style='color:#888;font-size:11px;'>Plattform: {platform} · Python {python} · Autostart: {autostart}</p>",
-        "en": "<h2 style='color:#58a6ff'>{app}</h2><p><b>Version {version}</b> · Modern local invoice handling for Windows, Linux and macOS.</p><p><b>© {year} Rickard Längkvist</b> · Free for private and commercial use (see <code>LICENSE</code>).</p><hr><h3>What the app does</h3><p>Registers supplier invoices and credit notes, totals Invoices (+) / Credits (−) / <b>TO PAY</b>, keeps track of due dates and exports payment lists to PDF — entirely locally on your computer, no subscription.</p><h3>How it works</h3><ol><li>Choose a supplier in the list (favourites ★ first).</li><li>Register an invoice: invoice number + amount. + = invoice, − = credit note.</li><li>Export ALL active invoices to PDF — the payment date is always asked before export and reset afterwards.</li><li>Export history: restore archived invoices, open the PDF or folder.</li></ol><h3>Support development 💖</h3><p>💚 Swish: <b>Swish QR code under Help → Donations…</b> (locked recipient, Swish standard)<br>🅿️ PayPal: {paypal}<br>☕ Ko-fi: {kofi}</p><hr><p style='color:#888;font-size:11px;'>Platform: {platform} · Python {python} · Autostart: {autostart}</p>",
+        "sv": "<h2 style='color:#58a6ff'>{app}</h2><p><b>Version {version}</b> · Modern lokal fakturahantering för Windows, Linux och macOS.</p><p><b>© {year} Fakturabunten</b> · Fri att använda privat och kommersiellt (se <code>LICENSE</code>).</p><hr><h3>Vad programmet gör</h3><p>Registrerar leverantörsfakturor och kreditfakturor, summerar Fakturor (+) / Krediter (−) / <b>ATT BETALA</b>, håller koll på förfallodatum och exporterar betallistor till PDF — helt lokalt på din dator, utan prenumeration.</p><h3>Hur det funkar</h3><ol><li>Välj leverantör i rullistan (favoriter ★ överst).</li><li>Registrera faktura: fakturanummer + belopp. + = faktura, − = kreditfaktura.</li><li>Exportera ALLA aktiva till PDF — betalningsdatum frågas alltid innan export och nollställs efteråt.</li><li>Exporthistorik: återställ arkiverade fakturor, öppna PDF eller mapp.</li></ol><h3>Stöd utvecklingen 💖</h3><p>💚 Swish: <b>Swish QR-kod under Hjälp → Donationer…</b> (låst mottagare, Swish-standard)<br>🅿️ PayPal: {paypal}<br>☕ Ko-fi: {kofi}</p><hr><p style='color:#888;font-size:11px;'>Plattform: {platform} · Python {python} · Autostart: {autostart}</p>",
+        "en": "<h2 style='color:#58a6ff'>{app}</h2><p><b>Version {version}</b> · Modern local invoice handling for Windows, Linux and macOS.</p><p><b>© {year} Fakturabunten</b> · Free for private and commercial use (see <code>LICENSE</code>).</p><hr><h3>What the app does</h3><p>Registers supplier invoices and credit notes, totals Invoices (+) / Credits (−) / <b>TO PAY</b>, keeps track of due dates and exports payment lists to PDF — entirely locally on your computer, no subscription.</p><h3>How it works</h3><ol><li>Choose a supplier in the list (favourites ★ first).</li><li>Register an invoice: invoice number + amount. + = invoice, − = credit note.</li><li>Export ALL active invoices to PDF — the payment date is always asked before export and reset afterwards.</li><li>Export history: restore archived invoices, open the PDF or folder.</li></ol><h3>Support development 💖</h3><p>💚 Swish: <b>Swish QR code under Help → Donations…</b> (locked recipient, Swish standard)<br>🅿️ PayPal: {paypal}<br>☕ Ko-fi: {kofi}</p><hr><p style='color:#888;font-size:11px;'>Platform: {platform} · Python {python} · Autostart: {autostart}</p>",
     },
 
     # ── Fakturadialogen ──────────────────────────────────────────────
@@ -1212,8 +1216,8 @@ _STRINGS: dict[str, dict[str, str]] = {
     "common.inactive": {"sv": "inaktiv", "en": "inactive"},
     "common.copy_suffix": {"sv": " (kopia)", "en": " (copy)"},
     "common.letter_jump_tip": {"sv": "Tryck en bokstav för att hoppa, t.ex. D.", "en": "Press a letter to jump, e.g. D."},
-    "common.footer_brand": {"sv": "© {year} Rickard Längkvist  —  Fakturabunten", "en": "© {year} Rickard Längkvist  —  InvoiceBundle"},
-    "common.footer_local": {"sv": "© {year} Rickard Längkvist  —  Fakturabunten  ·  allt körs lokalt", "en": "© {year} Rickard Längkvist  —  InvoiceBundle  ·  everything runs locally"},
+    "common.footer_brand": {"sv": "© {year} Fakturabunten  —  Fakturabunten", "en": "© {year} Fakturabunten  —  InvoiceBundle"},
+    "common.footer_local": {"sv": "© {year} Fakturabunten  —  Fakturabunten  ·  allt körs lokalt", "en": "© {year} Fakturabunten  —  InvoiceBundle  ·  everything runs locally"},
     "shortcut.tab_historik": {"sv": "Hoppa till Historik", "en": "Go to History"},
 
     "columns.button": {"sv": "Kolumner", "en": "Columns"},
@@ -1237,7 +1241,7 @@ _STRINGS: dict[str, dict[str, str]] = {
     "main.toolbar_tip_light": {"sv": "Aktivera ljust tema", "en": "Enable light theme"},
     "main.toolbar_tip_minimize": {"sv": "Minimera till systemfältet", "en": "Minimize to system tray"},
     "main.toolbar_tip_quit": {"sv": "Avsluta helt (Ctrl+Q)", "en": "Quit completely (Ctrl+Q)"},
-    "main.statusbar_info": {"sv": "{app} v{version} · © {year} Rickard Längkvist · {platform}", "en": "{app} v{version} · © {year} Rickard Längkvist · {platform}"},
+    "main.statusbar_info": {"sv": "{app} v{version} · © {year} Fakturabunten · {platform}", "en": "{app} v{version} · © {year} Fakturabunten · {platform}"},
     "main.ready_default": {"sv": "Redo", "en": "Ready"},
     "main.retry_failed": {"sv": "Kunde fortfarande inte laddas:\n{error}", "en": "Still could not be loaded:\n{error}"},
     "main.backup_status": {"sv": "Backup: {name}", "en": "Backup: {name}"},
@@ -1260,7 +1264,7 @@ _STRINGS: dict[str, dict[str, str]] = {
     "main.plugins_reset_title": {"sv": "Plugins", "en": "Plugins"},
     "main.plugins_reset_body": {"sv": "Felräknaren för avaktiverade plugins har nollställts.\nDe laddas igen vid nästa start.", "en": "The failure counter for disabled plugins has been reset.\nThey will be loaded again on the next start."},
     "main.refresh_done_status": {"sv": "Uppdaterad ({n} vyer)", "en": "Refreshed ({n} views)"},
-    "main.about_fallback": {"sv": "<h3>{app} v{version}</h3><p>Lokal fakturahantering · © {year} Rickard Längkvist<br>Skapad i Sverige 🇸🇪</p><p>Plattform: {platform} · Python {python}</p>", "en": "<h3>{app} v{version}</h3><p>Local invoice management · © {year} Rickard Längkvist<br>Made in Sweden 🇸🇪</p><p>Platform: {platform} · Python {python}</p>"},
+    "main.about_fallback": {"sv": "<h3>{app} v{version}</h3><p>Lokal fakturahantering · © {year} Fakturabunten<br>Skapad i Sverige 🇸🇪</p><p>Plattform: {platform} · Python {python}</p>", "en": "<h3>{app} v{version}</h3><p>Local invoice management · © {year} Fakturabunten<br>Made in Sweden 🇸🇪</p><p>Platform: {platform} · Python {python}</p>"},
     "main.single_instance_title": {"sv": "{app} körs redan", "en": "{app} is already running"},
     "main.single_instance_body": {"sv": "Ett fönster av {app} är redan öppet\n(eller gömt i systemfältet nere vid klockan).\n\nKlicka på ikonen i systemfältet för att visa fönstret.\n\n(Låsfil: {lock})", "en": "Another window of {app} is already open\n(or hidden in the system tray near the clock).\n\nClick the tray icon to show the window.\n\n(Lock file: {lock})"},
     "main.view_not_loaded": {"sv": "Vy ej laddad", "en": "View not loaded"},
@@ -1277,7 +1281,7 @@ _STRINGS: dict[str, dict[str, str]] = {
     "main.about_paypal_btn": {"sv": "🅿️  PayPal", "en": "🅿️  PayPal"},
     "main.about_kofi_btn": {"sv": "☕  Ko-fi", "en": "☕  Ko-fi"},
     "main.about_manual_btn": {"sv": "📖  Om programmet", "en": "📖  About guide"},
-    "main.about_fallback_plain": {"sv": "{app} v{version}\nModern lokal fakturahantering för\nWindows, Linux och macOS.\nLicens: Privat och kommersiell användning (se LICENSE).\n\n💚 Swish: Swish QR-kod under Hjälp → Donationer… (låst mottagare)\n🅿️ PayPal: {paypal}\n☕ Ko-fi: {kofi}\n\n© {year} Rickard Längkvist", "en": "{app} v{version}\nModern local invoice handling for\nWindows, Linux and macOS.\nLicense: Private and commercial use (see LICENSE).\n\n💚 Swish: Swish QR code under Help → Donations… (locked recipient)\n🅿️ PayPal: {paypal}\n☕ Ko-fi: {kofi}\n\n© {year} Rickard Längkvist"},
+    "main.about_fallback_plain": {"sv": "{app} v{version}\nModern lokal fakturahantering för\nWindows, Linux och macOS.\nLicens: Privat och kommersiell användning (se LICENSE).\n\n💚 Swish: Swish QR-kod under Hjälp → Donationer… (låst mottagare)\n🅿️ PayPal: {paypal}\n☕ Ko-fi: {kofi}\n\n© {year} Fakturabunten", "en": "{app} v{version}\nModern local invoice handling for\nWindows, Linux and macOS.\nLicense: Private and commercial use (see LICENSE).\n\n💚 Swish: Swish QR code under Help → Donations… (locked recipient)\n🅿️ PayPal: {paypal}\n☕ Ko-fi: {kofi}\n\n© {year} Fakturabunten"},
     "main.standalone_locked_title": {"sv": "Fakturabunten körs redan", "en": "InvoiceBundle is already running"},
     "main.standalone_locked_body": {"sv": "En annan instans är låst, men kunde inte kontaktas. Ingen extra kopia startas.", "en": "Another instance is locked but could not be contacted. No extra copy will be started."},
     "pdf_confirm.invalid_date_title": {"sv": "Ogiltigt datum", "en": "Invalid date"},

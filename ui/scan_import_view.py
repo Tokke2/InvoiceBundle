@@ -4,7 +4,7 @@ from __future__ import annotations
 Fakturabunten — Import-vy för skannade fakturor
 ======================================================
 Fil    : Fakturabunten_/ui/scan_import_view.py
-Författare : Rickard Längkvist
+Författare : Fakturabunten
 År     : Dynamiskt (auto)
 
 Import-fliken: läser in skannade fakturor (PDF/bild), visar vad som
@@ -23,7 +23,7 @@ Flöde
 
 Allt loggas som SCAN_IMPORT / SCAN_CREATE i logs/app.log.
 
-Copyright © dynamiskt år Rickard Längkvist
+Copyright © dynamiskt år Fakturabunten
 """
 
 import copy

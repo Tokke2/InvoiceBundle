@@ -4,7 +4,7 @@ from __future__ import annotations
 FakturaRäknaren — Calculator / Business Logic
 ===================================================
 Fil    : FakturaRäknaren_/ui/core/calculator.py
-Författare : Rickard Längkvist
+Författare : Fakturabunten
 År     : Dynamiskt (auto)
 
 Ren Python-motor för beräkning, filtrering, validering och rapporter.
@@ -32,7 +32,7 @@ Samarbetar med
 • search.py            – sökmotor (light-version finns även här)
 • storage.py           – samma datastruktur
 
-Copyright © dynamiskt år Rickard Längkvist
+Copyright © dynamiskt år Fakturabunten
 """
 
 import datetime
@@ -1383,7 +1383,7 @@ if __name__ == "__main__":
 
     print("=" * 65)
     print("  FakturaRäknaren — calculator.py självtest")
-    print(f"  © {COPYRIGHT_YEAR} Rickard Längkvist")
+    print(f"  © {COPYRIGHT_YEAR} Fakturabunten")
     print(f"  Platform: {get_platform()}")
     print("  Fil: FakturaRäknaren_/ui/core/calculator.py")
     print("=" * 65)

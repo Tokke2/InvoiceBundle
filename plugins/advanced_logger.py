@@ -4,7 +4,7 @@ from __future__ import annotations
 Fakturabunten — Advanced Logging Plugin
 ===============================================
 Fil    : Fakturabunten_/plugins/advanced_logger.py
-Författare : Rickard Längkvist
+Författare : Fakturabunten
 År     : Dynamiskt (auto)
 
 AKTIV HUVUDLOGG: logs/app.log (JSONL — en JSON-rad per händelse).
@@ -31,7 +31,7 @@ Schema per rad (exempel)
  "loc":"main:123","thread":"MainThread",
  "ctx":{"platform":"windows","version":"1.4.0"}}
 
-Copyright © dynamiskt år Rickard Längkvist
+Copyright © dynamiskt år Fakturabunten
 """
 
 import atexit
@@ -1336,7 +1336,7 @@ class LoggerView(QWidget):
 
         root.addWidget(self._separator())
         footer = QLabel(
-            f"© {COPYRIGHT_YEAR} Rickard Längkvist"
+            f"© {COPYRIGHT_YEAR} Fakturabunten"
             f"  —  Fakturabunten"
         )
         footer.setAlignment(Qt.AlignmentFlag.AlignCenter)

@@ -4,7 +4,7 @@ from __future__ import annotations
 FakturaRäknaren — Storage Engine
 ======================================
 Fil    : FakturaRäknaren_/ui/core/storage.py
-Författare : Rickard Längkvist
+Författare : Fakturabunten
 År     : Dynamiskt (auto)
 
 Produktionskvalitets JSON-lagringslager utan UI-beroenden.
@@ -46,7 +46,7 @@ Datafält som stöds
 • attachments – id, invoice_id, filename, path, mime_type,
                 size_bytes, created_at
 
-Copyright © dynamiskt år Rickard Längkvist
+Copyright © dynamiskt år Fakturabunten
 """
 
 import copy
@@ -1386,7 +1386,7 @@ if __name__ == "__main__":
 
     print("=" * 65)
     print("  FakturaRäknaren — Storage Engine självtest")
-    print(f"  © {COPYRIGHT_YEAR} Rickard Längkvist")
+    print(f"  © {COPYRIGHT_YEAR} Fakturabunten")
     print("  Fil: FakturaRäknaren_/ui/core/storage.py")
     print("=" * 65)
 

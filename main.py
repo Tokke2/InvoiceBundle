@@ -4,7 +4,7 @@ from __future__ import annotations
 Fakturabunten — Main Entry Point
 ========================================
 Fil    : Fakturabunten_/main.py
-Författare : Rickard Längkvist
+Författare : Fakturabunten
 År     : Dynamiskt (auto)
 
 Startpunkt för Fakturabunten.
@@ -35,7 +35,7 @@ Ansvar (i startordning):
     • Multi-OS: Windows / Linux / macOS.
     • Körs utan terminalfönster (pythonw.exe på Windows).
 
-Copyright © dynamiskt år Rickard Längkvist
+Copyright © dynamiskt år Fakturabunten
 """
 
 import datetime
@@ -79,10 +79,10 @@ for _dir in (str(BASE_DIR), str(UI_DIR)):
 APP_NAME: str = "Fakturabunten"
 APP_SHORT_NAME: str = "Fakturabunten"
 APP_VERSION: str = "1.0.0"
-APP_ORGANIZATION: str = "Rickard Längkvist"
+APP_ORGANIZATION: str = "Fakturabunten"
 
 COPYRIGHT_YEAR: int = datetime.date.today().year
-COPYRIGHT: str = f"© {COPYRIGHT_YEAR} Rickard Längkvist"
+COPYRIGHT: str = f"© {COPYRIGHT_YEAR} Fakturabunten"
 
 SETTINGS_FILE: Path = BASE_DIR / "settings.json"
 LOG_DIR: Path = BASE_DIR / "logs"
@@ -1085,7 +1085,7 @@ def _set_windows_app_id() -> None:
         setter = ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID
         setter.argtypes = [ctypes.c_wchar_p]
         setter.restype = ctypes.c_long
-        setter(f"RickardLangkvist.{APP_SHORT_NAME}")
+        setter(f"Fakturabunten.{APP_SHORT_NAME}")
     except Exception:
         pass
 
@@ -1114,7 +1114,7 @@ def _single_instance_lock_path() -> Path:
             state if state.is_absolute()
             else home / ".local" / "state"
         )
-    lock_dir = base / "RickardLangkvist" / APP_SHORT_NAME
+    lock_dir = base / "Fakturabunten" / APP_SHORT_NAME
     return lock_dir / LOCK_FILE_NAME
 
 

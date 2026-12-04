@@ -4,7 +4,7 @@ from __future__ import annotations
 FakturaRäknaren — main.pyw
 ================================
 Fil    : FakturaRäknaren_/main.pyw
-Författare : Rickard Längkvist
+Författare : Fakturabunten
 År     : Dynamiskt (auto)
 
 Tunn startfil för start UTAN konsolfönster
@@ -14,7 +14,7 @@ All logik ligger i main.py — denna fil importerar och anropar
 enbart run-funktionen. Används även av AutostartManager som
 autostart-kommando:  "pythonw.exe" "main.pyw".
 
-Copyright © dynamiskt år Rickard Längkvist
+Copyright © dynamiskt år Fakturabunten
 """
 
 import sys

@@ -161,8 +161,8 @@ def test_donate_dialog_both_languages():
         open_donate_dialog,
     )
 
-    assert DONATE_PAYPAL_URL == "https://paypal.me/Rickard3dPrint"
-    assert DONATE_KOFI_URL == "https://ko-fi.com/tokke2"
+    assert DONATE_PAYPAL_URL == ""
+    assert DONATE_KOFI_URL == ""
     for lang, needle in (("sv", "Stöd"), ("en", "Support")):
         i18n.set_language(lang)
         dlg = DonateDialog()

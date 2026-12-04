@@ -10,7 +10,7 @@ Stängda QComboBox ignorerar dessutom mushjulet helt — att scrolla
 förbi ett dropdownfält får aldrig ändra dess värde av misstag.
 I en ÖPPEN dropdownlista scrollar hjulet listan som vanligt.
 
-Copyright © dynamiskt år Rickard Längkvist
+Copyright © dynamiskt år Fakturabunten
 """
 
 from __future__ import annotations

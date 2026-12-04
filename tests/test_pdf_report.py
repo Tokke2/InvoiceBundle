@@ -69,7 +69,7 @@ def _sample_invoices():
 
 def test_to_ascii_preserves_swedish_letters():
     assert to_ascii("Malmö Fönster & Glas AB") == "Malmö Fönster & Glas AB"
-    assert to_ascii("Rickard Längkvist") == "Rickard Längkvist"
+    assert to_ascii("Fakturabunten") == "Fakturabunten"
     assert to_ascii("Pris — klart…") == "Pris - klart..."
     assert to_ascii("Pilkington") == "Pilkington"
 

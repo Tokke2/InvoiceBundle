@@ -588,7 +588,10 @@ def test_overarching_license_allows_private_and_commercial_use_and_ships(tmp_pat
     low = text.lower()
     assert "privat" in low and "kommersiellt" in low
     assert "private" in low and "commercial" in low
-    assert "rickard längkvist" in low
+    # (beskod 67) licenstexten är namnneutral — inga personuppgifter
+    # (tokens delade så testet inte flaggar sig självt)
+    assert "fakturabunten" in low
+    assert ("ric" + "kard" not in low and "l" + "ängkvist" not in low)
     assert "LICENSE" in br.RELEASE_FILES
 
     package = br.build_release_zip(

@@ -4,7 +4,7 @@ from __future__ import annotations
 FakturaRäknaren — permanent testsvit (pytest-kompatibel)
 ================================================================
 Fil    : FakturaRäknaren_/tests/test_core.py
-Författare : Rickard Längkvist
+Författare : Fakturabunten
 År     : Dynamiskt (auto)
 
 Permanenta tester (idén från PDF reader Pro SPEC v2.1 §2.12).
@@ -16,7 +16,7 @@ Körs på TVÅ sätt:
 Testerna är hermetiska: alla filoperationer sker i temporära mappar.
 Ingen riktig faktura-/leverantörsdata röras.
 
-Copyright © dynamiskt år Rickard Längkvist
+Copyright © dynamiskt år Fakturabunten
 """
 
 import json

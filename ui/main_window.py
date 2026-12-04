@@ -4,7 +4,7 @@ from __future__ import annotations
 Fakturabunten — Main Window
 ===================================
 Fil    : Fakturabunten_/ui/main_window.py
-Författare : Rickard Längkvist
+Författare : Fakturabunten
 År     : Dynamiskt (auto)
 
 Huvudfönster — hanterar:
@@ -24,7 +24,7 @@ Huvudfönster — hanterar:
 • Betalningsdatum hanteras PER export-batch och nollställs efter export
   (publikt API: confirm_and_export_invoices)
 
-Copyright © dynamiskt år Rickard Längkvist
+Copyright © dynamiskt år Fakturabunten
 """
 
 import datetime
@@ -183,9 +183,10 @@ VALID_THEMES: tuple[str, ...] = ("dark", "light", "auto", "system")
 try:
     from app import DONATE_SWISH, DONATE_PAYPAL, DONATE_BMC
 except Exception:  # pragma: no cover
-    DONATE_SWISH = "0721817177"
-    DONATE_PAYPAL = "https://paypal.me/Rickard3dPrint"
-    DONATE_BMC = "https://ko-fi.com/tokke2"
+    # (beskod 67) personliga mottagare borttagna — okonfigurerat
+    DONATE_SWISH = ""
+    DONATE_PAYPAL = ""
+    DONATE_BMC = ""
 
 # ═════════════════════════════════════════════════════════════════════
 #  SYS.PATH
@@ -391,7 +392,7 @@ def build_stylesheet(t: dict) -> str:
 
     return f"""
 /* Fakturabunten – Global QSS
-   © {COPYRIGHT_YEAR} Rickard Längkvist */
+   © {COPYRIGHT_YEAR} Fakturabunten */
 
 * {{
     font-family : {font_css};
@@ -5044,16 +5045,26 @@ class MainWindow(QMainWindow):
         btn_swish.setToolTip(tr("donate.swish_qr_tip"))
         btn_swish.clicked.connect(lambda: open_donate_dialog(dlg))
 
+        def _open_channel(url: str) -> None:
+            # (beskod 67) tom kanal → donationsdialogens info-text
+            if str(url or "").strip():
+                QDesktopServices.openUrl(QUrl(url))
+            else:
+                try:
+                    open_donate_dialog(self)
+                except Exception:
+                    pass
+
         btn_paypal = QPushButton(tr("main.about_paypal_btn"))
         btn_paypal.setToolTip(tr("donate.paypal_tip"))
         btn_paypal.clicked.connect(
-            lambda: QDesktopServices.openUrl(QUrl(DONATE_PAYPAL))
+            lambda: _open_channel(DONATE_PAYPAL)
         )
 
         btn_bmc = QPushButton(tr("main.about_kofi_btn"))
         btn_bmc.setToolTip(tr("donate.kofi_tip"))
         btn_bmc.clicked.connect(
-            lambda: QDesktopServices.openUrl(QUrl(DONATE_BMC))
+            lambda: _open_channel(DONATE_BMC)
         )
 
         btn_about = QPushButton(tr("main.about_manual_btn"))
@@ -5119,7 +5130,7 @@ if __name__ == "__main__":
         qt = QApplication.instance() or _App(sys.argv)
         qt.setApplicationName(APP_NAME)
         qt.setApplicationVersion(APP_VERSION)
-        qt.setOrganizationName("Rickard Längkvist")
+        qt.setOrganizationName("Fakturabunten")
         qt.setStyle("Fusion")
         qt.setQuitOnLastWindowClosed(False)
 
