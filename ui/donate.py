@@ -1377,6 +1377,18 @@ if _QT_AVAILABLE:
                 }}
             """)
             self._apply_unconfigured_guard()
+            # (beskod 67) tomma kanaler → info-text i stället för QR
+            if not donation_channels_available():
+                self._lbl_not_configured = QLabel(
+                    tr("donate.not_configured")
+                )
+                self._lbl_not_configured.setObjectName(
+                    "DonateNotConfigured"
+                )
+                self._lbl_not_configured.setWordWrap(True)
+                self._payments_layout.insertWidget(
+                    0, self._lbl_not_configured
+                )
 
         # ── (beskod 67) kanal-guard: tomma kanaler döljer QR/länkar ──
         _HIDDEN_CHANNEL_OBJECT_NAMES = (
@@ -1386,36 +1398,21 @@ if _QT_AVAILABLE:
         )
 
         def _apply_unconfigured_guard(self) -> None:
-            """Alla kanaler tomma → dölj QR/länk-UI och visa info."""
-            from PySide6.QtWidgets import QPushButton  # guardlokal import
+            """(beskod 67) Alla kanaler tomma → dölj QR/länk-UI.
+
+            Info-texten skapas i __init__ (DonateNotConfigured i
+            _payments_layout) — inget tyst except här: ett fel ska
+            synas i testerna, inte gömmas."""
             if donation_channels_available():
                 return
-            try:
-                names = set(self._HIDDEN_CHANNEL_OBJECT_NAMES)
-                for child in self.findChildren(QPushButton):
-                    if child.objectName() in names:
-                        child.setVisible(False)
-                for name in ("DonateSwishCard", "DonateMethodsCard",
-                             "DonateQrBox"):
-                    for child in self.findChildren(
-                        type(self._swish_card), name
-                    ) if hasattr(self, "_swish_card") else []:
-                        child.setVisible(False)
-                card = getattr(self, "_swish_card", None)
-                parent = card.parentWidget() if card is not None else None
-                if parent is None:
-                    return
-                layout = parent.layout()
-                if layout is None:
-                    return
-                label = QLabel(
-                    tr("donate.not_configured"), parent
-                )
-                label.setObjectName("DonateNotConfigured")
-                label.setWordWrap(True)
-                layout.addWidget(label)
-            except Exception:
-                pass  # guarden får aldrig låsa dialogen
+            names = set(self._HIDDEN_CHANNEL_OBJECT_NAMES)
+            for child in self.findChildren(QPushButton):
+                if child.objectName() in names:
+                    child.setVisible(False)
+            for name in ("DonateSwishCard", "DonateMethodsCard",
+                         "DonateQrBox"):
+                for child in self.findChildren(QFrame, name):
+                    child.setVisible(False)
 
         def _update_responsive_direction(self, width: int) -> None:
             direction = (
