@@ -1486,8 +1486,11 @@ if _QT_AVAILABLE:
                 lock_mask=6,
             )
             dpr = effective_dpr(widget=self) if callable(effective_dpr) else 1.0
-            pixmap = make_swish_qr_pixmap(
-                self._swish_payload, size=132, dpr=dpr
+            # (beskod 67) ingen mottagare konfigurerad → ALDRIG någon QR
+            pixmap = (
+                make_swish_qr_pixmap(
+                    self._swish_payload, size=132, dpr=dpr
+                ) if self._swish_payload else None
             )
             if pixmap is not None:
                 self._lbl_swish_qr.setPixmap(pixmap)

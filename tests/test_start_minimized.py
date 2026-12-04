@@ -198,11 +198,13 @@ def test_settings_cannot_disable_always_minimized_start():
     assert "_act_start_minimized" not in main_window
     assert "_toggle_start_minimized" not in main_window
     assert '"menu.start_minimized"' not in i18n
-    # (beskod 53) README beskriver nya startregeln: manuell start
-    # synlig, autostart/omstart minimerad.
+    # (beskod 53) README beskriver startregeln: manuell start synlig
+    # direkt, autostart minimerad — beskod 67: minimal README-text.
     readme = (PROJECT_DIR / "README.md").read_text(encoding="utf-8")
-    assert "A manual launch opens the window immediately" in readme
+    assert "Manual start opens the window directly" in readme
     assert "Manuell start öppnar fönstret direkt" in readme
+    assert "autostart starts minimized in the system tray" in readme
+    assert "autostart börjar minimerad i systemfältet" in readme
 
 
 def test_no_tray_still_minimizes_real_window_to_taskbar(monkeypatch):
