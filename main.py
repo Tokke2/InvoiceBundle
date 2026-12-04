@@ -2432,6 +2432,54 @@ def _repair_startup_files() -> None:
                 log.warning("Could not make starter executable %s: %s", name, exc)
 
 
+def _selfheal_installation() -> bool:
+    """(beskod 66) SJÄLV LÄKNANDE INSTALLATION.
+
+    Kontrollerar de installerade programfilerna mot
+    build_info.json-manifestet (filista + per-fil SHA-256). Saknas
+    eller är korrupta filer hämtas senaste release automatiskt och
+    programfilerna installeras om — användardata (settings.json,
+    data/, logs/, exports/, bak/) rörs ALDRIG (apply_update
+    bevarar den). Misslyckad självläkning → tydlig fellogg i
+    felloggen (CRITICAL) + den befintliga startguiden.
+
+    Returnerar True när en reparation genomfördes. Kastar aldrig.
+    """
+    try:
+        from plugins.updater import (
+            installation_needs_repair,
+            repair_installation,
+        )
+    except Exception as exc:
+        log.warning("SJÄLV LÄKNING otillgänglig: %s", exc)
+        return False
+    try:
+        problems = installation_needs_repair(BASE_DIR)
+    except Exception as exc:
+        log.warning("SJÄLV LÄKNING kontrollfel: %s", exc)
+        return False
+    if not problems:
+        return False
+    log.critical(
+        "INSTALLATION SKADAD: %s — självläkning startar "
+        "(hämtar senaste release, användardata rörs aldrig)",
+        "; ".join(problems[:8]),
+    )
+    report = repair_installation(BASE_DIR)
+    if report.get("repaired"):
+        log.warning(
+            "SJÄLV LÄKNING LYCKAD: programfilerna installerade om "
+            "(%s) — startar vidare", report.get("tag", "latest"),
+        )
+        return True
+    log.critical(
+        "SJÄLV LÄKNING misslyckades: %s — start fortsätter; "
+        "förblir filer saknade visar guiden hur installationen "
+        "lagas manuellt", report.get("error", "okänt fel"),
+    )
+    return False
+
+
 _MAIN_STARTED = time.monotonic()
 
 
@@ -2470,6 +2518,15 @@ def main() -> None:
     _set_windows_app_id()
 
     early_settings = _quick_load_settings()
+
+    # (beskod 66) SJÄLV LÄKNANDE INSTALLATION: saknade/korrupta
+    # programfiler repareras automatiskt (senaste release) FÖRE
+    # startavbrottet — en trasig kopia lagar sig själv i stället
+    # för att bara visa en filista.
+    try:
+        _selfheal_installation()
+    except Exception as exc:  # dubbelvakt — funktionen kastar aldrig
+        log.warning("självläkning: %s", exc)
 
     missing = _missing_companion_files()
     if missing:

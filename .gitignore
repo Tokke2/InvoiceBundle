@@ -9,3 +9,4 @@ exports/
 settings.json
 shortcuts.json
 InvoiceBundle-v*.zip
+ui/data/

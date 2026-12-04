@@ -208,6 +208,151 @@ def read_local_build(root: Path) -> dict:
     except Exception:
         return {}
 
+def _sha256_of(path: Path) -> str:
+    """Hex-SHA-256 för en fil (OSError/OverflowError sprids vidare)."""
+    import hashlib
+
+    digest = hashlib.sha256()
+    with Path(path).open("rb") as fh:
+        for chunk in iter(lambda: fh.read(65536), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def verify_installed_files(
+    root: Path, manifest: "dict | None" = None,
+) -> dict:
+    """(beskod 66) SJÄLV LÄKNANDE INSTALLATION — kontrollera de
+    installerade programfilerna mot build_info.json-manifestet.
+
+    • manifest_ok=False när build_info.json saknas/är ogiltig eller
+      saknar fil-lista (äldre installation) — inget kan verifieras
+      och repareringen ska då inte heller köras.
+    • missing = programfiler i manifestet som inte finns på disken.
+    • corrupt = filer vars SHA-256 inte matchar manifestets
+      "hashes"-nyckel (byggt med build_release.py >= beskod 66).
+
+    Manifestet innehåller ALDRIG användardata (FORBIDDEN-listorna i
+    build_release.py blockerar den vid bygget) — kontrollen rör
+    därför aldrig data/, logs/, exports/, bak/ eller settings.json.
+    Kastar aldrig: fel rapporteras i dicten. Returnerar
+    {"manifest_ok": bool, "checked": int, "missing": [...],
+     "corrupt": [{"file", "expected", "actual"}, ...]}.
+    """
+    root = Path(root)
+    info = dict(manifest) if manifest is not None else read_local_build(root)
+    files = info.get("files") or []
+    out: dict = {
+        "manifest_ok": False, "checked": 0, "missing": [], "corrupt": [],
+    }
+    if not files:
+        return out
+    out["manifest_ok"] = True
+    hashes = info.get("hashes") or {}
+    for rel in files:
+        rel = str(rel)
+        if rel == BUILD_INFO_NAME:
+            continue
+        out["checked"] += 1
+        path = root / rel
+        try:
+            if not path.is_file():
+                out["missing"].append(rel)
+                continue
+            expected = str(hashes.get(rel, "") or "").strip().lower()
+            if not expected:
+                continue  # äldre manifest utan hashes — existens räcker
+            actual = _sha256_of(path)
+            if actual.lower() != expected:
+                out["corrupt"].append({
+                    "file": rel, "expected": expected, "actual": actual,
+                })
+        except OSError:
+            out["missing"].append(rel)
+    return out
+
+
+def installation_needs_repair(
+    root: Path, manifest: "dict | None" = None,
+) -> list:
+    """Kortfattad problemlista ([] = frisk installation)."""
+    v = verify_installed_files(root, manifest)
+    problems = [f"saknas: {rel}" for rel in v.get("missing", [])]
+    problems += [
+        f"korrupt: {c.get('file', '?')}"
+        for c in v.get("corrupt", [])
+    ]
+    return problems
+
+
+def repair_installation(
+    root: Path, *, fetch: "Callable | None" = None,
+    download: "Callable | None" = None,
+    progress: ProgressFn = None,
+    zip_path: "Path | None" = None,
+) -> dict:
+    """SJÄLV LÄKNING (beskod 66): reparera en skadad installation.
+
+    1. Kontrollera programfilerna mot manifestet (frisk → inget görs).
+    2. Hämta senaste release (get_latest_release + download_release_zip
+       — taggbundna URL:er, integritetskontroll) eller använd
+       injicerad ``zip_path`` (tester).
+    3. apply_update(): installerar om programfilerna, bevarar ALLT
+       användardata (settings.json, data/, logs/, exports/, bak/)
+       och tar bort backupen vid lyckad uppdatering (regeln).
+    4. Verifiera igen — ``repaired`` först när installationen är frisk.
+
+    Kastar ALDRIG: alla fel hamnar i ``error``.``zip_path`` gör
+    flödet testbart utan nätverk (fetch/download ignoreras då).
+    """
+    root = Path(root)
+    report: dict = {"repaired": False}
+    try:
+        problems_before = installation_needs_repair(root)
+        report["problems_before"] = problems_before
+        if not problems_before and zip_path is None:
+            report["error"] = "installationen är frisk — inget att reparera"
+            return report
+        if zip_path is None:
+            release = (
+                get_latest_release(fetch=fetch)
+                if fetch is not None
+                else get_latest_release()
+            )
+            report["tag"] = str(release.get("tag", "") or "")
+            tmpdir = Path(tempfile.mkdtemp(prefix="fb-selfheal-"))
+            zip_path = download_release_zip(
+                release, tmpdir / "repair.zip",
+                progress=progress,
+                download=download if download is not None else download_file,
+            )
+        sha = zip_build_sha(Path(zip_path))
+        applied = apply_update(
+            Path(zip_path), root,
+            version="1.0.0", sha=str(sha or ""),
+            progress=progress,
+        )
+        report["apply"] = {
+            k: applied.get(k)
+            for k in ("replaced", "added", "removed", "failed",
+                      "backup_kept")
+        }
+        problems_after = installation_needs_repair(root)
+        report["problems_after"] = problems_after
+        report["repaired"] = (
+            not problems_after
+            and not report["apply"].get("failed")
+        )
+        if not report["repaired"] and not problems_after:
+            report["error"] = (
+                "installationen är fortfarande skadad efter reparationen"
+            )
+    except Exception as exc:
+        report["repaired"] = False
+        report["error"] = f"{type(exc).__name__}: {exc}"
+    return report
+
+
 
 def daily_midnight_slot(now: datetime.datetime) -> datetime.datetime:
     """Senaste lokala midnatt (00:00) på eller före ``now``."""

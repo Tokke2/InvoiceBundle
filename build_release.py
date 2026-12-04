@@ -202,6 +202,25 @@ def verify_release_zip(
                 "Filer saknas i build_info.json: "
                 + ", ".join(missing_in_manifest)
             )
+        # (beskod 66) hash-bindning: varje zip-post ska stämma med
+        # manifestets sha256 — ett paket med korrigerad/utbytt post
+        # underkänds även när CRC:t råkar stämma.
+        manifest_hashes = info.get("hashes") or {}
+        if manifest_hashes:
+            for rel in RELEASE_FILES:
+                expected = str(
+                    manifest_hashes.get(rel, "") or ""
+                ).strip().lower()
+                if not expected:
+                    continue
+                actual = hashlib.sha256(
+                    zf.read(rel)
+                ).hexdigest()
+                if actual != expected:
+                    raise ValueError(
+                        "Hash mismatch i release-paketet: "
+                        f"{rel} {actual} != {expected}"
+                    )
         for rel in CRITICAL_FILES:
             if zf.getinfo(rel).file_size <= 0:
                 raise ValueError(f"Kritisk fil är tom i paketet: {rel}")
@@ -275,11 +294,17 @@ def build_release_zip(root: Path, out: Path, *, version: str = "1.0.0",
         )
     sha = sha or git_sha(root)
     files = sorted([*RELEASE_FILES, BUILD_INFO_NAME])
+    # (beskod 66) per-fil SHA-256 i manifestet: installationen kan
+    # då självläka — upptäcka saknade OCH korrupta programfiler —
+    # och paketverifieringen kan binda varje zip-post till
+    # manifestet. Användardata är aldrig med (FORBIDDEN-listorna).
+    hashes = {rel: sha256_file(root / rel) for rel in RELEASE_FILES}
     info = {
         "version": version,
         "sha": sha,
         "built": datetime.datetime.now().isoformat(timespec="seconds"),
         "files": files,
+        "hashes": hashes,
     }
     out.parent.mkdir(parents=True, exist_ok=True)
     with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as zf:
