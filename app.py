@@ -3508,6 +3508,9 @@ class InvoiceEngine:
         date = str(
             rec.get("date", "") or rec.get("invoice_date", "") or ""
         ).strip()
+        if not date:
+            return  # (beskod 68) obestämda (inget datum) stannar
+            # lösa — aldrig mtime-årsfallback för matchade obetalda.
         host = self._app_host
         # (beskod 65/68) målet är IMPORTÅRARKIVET:
         # <leverantörens bevakade importmapp>/<år>/ — utan egen
