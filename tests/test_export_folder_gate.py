@@ -121,9 +121,10 @@ def test_backsort_targets_import_year_archive_ungated():
     back = t[t.index("def _archive_existing_registered_original"):]
     back = back[:back.index("\n    def ", 10)]
     assert "export_dir_chosen" not in back
-    assert "(beskod 65) målet är IMPORTÅRARKIVET" in back
+    assert "(beskod 65/68) målet är IMPORTÅRARKIVET" in back
     assert "supplier_paid_dir" not in back
-    assert "Path(root) / _safe_supplier_dirname(sup_name)" in back
+    assert "if folder is None:\n                return str(path)" in back
+    assert "_safe_supplier_dirname" not in back
     assert 'if status not in ("Betald", "Arkiverad"):' in back
     assert "Arkiv/<år>/ i importmappens rot" not in back
 

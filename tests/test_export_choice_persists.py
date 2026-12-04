@@ -117,11 +117,12 @@ def test_invoice_engine_binds_app_and_delegates():
     assert 'getattr(self._app_host, "export_dir_chosen", None)' in eng
     assert "def supplier_paid_dir(self, supplier_name: str) -> str:" in eng
     assert 'getattr(self._app_host, "supplier_paid_dir", None)' in eng
-    # (beskod 65) motorns originalflytt riktar om till
-    # IMPORTÅRARKIVET: leverantörens importmapp först, bevakad rot
-    # + leverantörsnamn som fallback, export-arkivet lämnas ALDRIG.
+    # (beskod 65/68) motorns originalflytt riktar om till
+    # IMPORTÅRARKIVET: leverantörens importmapp — utan egen mapp
+    # stannar originalen lösa (beskod 68), export-arkivet lämnas
+    # ALDRIG.
     assert 'folder_lookup = getattr(host, "watched_folder_lookup", None)' in eng
-    assert 'Path(root) / _safe_supplier_dirname(supplier)' in eng
+    assert "_safe_supplier_dirname" not in eng
     assert "new_path = _sort_paid_fn(src, date, base_dir=base_dir or None)" in eng
     assert 'export_fn = getattr(host, "export_dir", None)' in eng
     assert "if not base_dir:\n            return" in eng

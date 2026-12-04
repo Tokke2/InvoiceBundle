@@ -3,8 +3,8 @@
 REVERSERAR beskod 45:s del om "aldrig flyttas": MATCHAD faktura
 (leverantör + datum kända via mallträff eller manuellt val)
 årsarkiveras DIREKT vid registrering/matchning i IMPORTÅRARKIVET:
-<leverantörens bevakade importmapp>/<år>/ — fallback
-<bevakad rot>/<leverantör>/<år>/ (beskod 51). Obestämda (ingen
+<leverantörens bevakade importmapp>/<år>/ — utan EGEN mapp stannar
+originalet löst (beskod 68, användarbeslut). Obestämda (ingen
 leverantör/datum) stannar lösa i importmappen. Originalet under
 VALD exportmapp är gammalt hem (beskod 55/56-eran) och lämnas
 ALDRIG. Dubbletter hamnar fortfarande i <leverantör>/dublett/
@@ -67,13 +67,14 @@ def test_paid_flow_hooks_are_untouched():
 def test_backsort_targets_import_year_archive():
     """(beskod 65) Bevakarens backsortering gäller ALLA matchade
     original — målet är importårarkivet (<leverantörens
-    importmapp>/<år>/, fallback <bevakad rot>/<leverantör>/<år>/).
-    Originalet under VALD exportmapp lämnas ALDRIG; obestämda
-    obetalda (ingen datum) stannar lösa."""
+    importmapp>/<år>/; utan EGEN mapp stannar originalet löst,
+    beskod 68). Originalet under VALD exportmapp lämnas ALDRIG;
+    obestämda obetalda (ingen datum) stannar lösa."""
     w = _src(WATCH)
-    assert "(beskod 65) målet är IMPORTÅRARKIVET" in w
+    assert "(beskod 65/68) målet är IMPORTÅRARKIVET" in w
     assert "self.watched_folder_for_supplier(sup_name)" in w
-    assert "Path(root) / _safe_supplier_dirname(sup_name)" in w
+    assert "if folder is None:\n                return str(path)" in w
+    assert "_safe_supplier_dirname" not in w
     assert "base_dir=base_dir or None," in w
     # export-arkivet lämnas aldrig (gammalt hem)
     assert "SCAN_WATCH: ingen exportmapp vald" not in w.split(

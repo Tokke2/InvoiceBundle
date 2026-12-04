@@ -2843,15 +2843,9 @@ class ScanImportView(QWidget):
             # dubbletter/ ska alltid skapas i samma mapp som
             # importmappen — går det att läsa så går det att skriva.
             if self._app is not None:
-                try:
-                    self._app.watched_root_lookup = (
-                        self._watch.root_for_path
-                    )
-                except Exception:
-                    pass
-                # (beskod 65) importårarkivering behöver även
-                # leverantörens bevakade importmapp (fallback:
-                # bevakad rot + leverantörsnamn).
+                # (beskod 65/68) importårarkivering behöver
+                # leverantörens bevakade importmapp — utan egen
+                # mapp stannar matchade lösa (beskod 68).
                 try:
                     self._app.watched_folder_lookup = (
                         self._watch.watched_folder_for_supplier
@@ -5454,9 +5448,10 @@ class ScanImportView(QWidget):
                             ):
                                 rec["attachment"] = new_path
                                 stats["moved"] += 1
-                # (beskod 65) årsarkivering i importmappen för alla
-                # matchade — motorn hoppar över obestämda (ingen
-                # leverantör/datum) och export-arkiverade.
+                # (beskod 65/68) årsarkivering i importmappen för
+                # alla matchade — motorn hoppar över obestämda
+                # (ingen leverantör/datum), export-arkiverade och
+                # matchade utan egen importmapp (stannar löst).
                 if supplier:
                     before = str(rec.get("attachment", "") or "")
                     app.sort_matched_original(
@@ -10008,8 +10003,8 @@ class ScanImportView(QWidget):
             # (beskod 65, användarbeslut) MATCHAD faktura (mall-
             # träff eller manuellt val, leverantör + datum kända)
             # årsarkiveras DIREKT vid registrering/matchning:
-            # <leverantörens importmapp>/<år>/ (fallback
-            # <bevakad rot>/<leverantör>/<år>/). Obestämda (ingen
+            # <leverantörens importmapp>/<år>/ (utan egen mapp
+            # stannar originalet löst, beskod 68). Obestämda (ingen
             # leverantör/datum) ligger kvar lösa i importmappen
             # (beskod 45) tills matchningen ger dem ett hem.
             # Datumhygien: aldrig spara sunkig OCR-text som datum.

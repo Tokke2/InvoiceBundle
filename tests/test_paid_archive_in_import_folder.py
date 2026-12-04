@@ -129,18 +129,21 @@ def test_watch_manager_has_root_for_path_and_uses_it():
     assert "base_dir = self.root_for_path(path) or None" in wf
 
 
-def test_app_paid_sort_uses_lookup():
+def test_app_paid_sort_uses_supplier_folder_lookup():
+    """(beskod 68) Motorns originalflytt slår ENDAST upp leverantörens
+    bevakade mapp — bevakad-rot-fallbacken är borttagen."""
     app_src = Path(PROJECT_DIR / "app.py").read_text(encoding="utf-8")
-    assert app_src.count("watched_root_lookup") >= 2
+    assert 'getattr(host, "watched_folder_lookup", None)' in app_src
+    assert "watched_root_lookup" not in app_src
     assert "base_dir=base_dir or None" in app_src
 
 
-def test_scan_view_bridges_lookup():
+def test_scan_view_bridges_supplier_folder_lookup():
     sv = Path(PROJECT_DIR / "ui" / "scan_import_view.py").read_text(
         encoding="utf-8"
     )
-    assert "watched_root_lookup" in sv
-    assert "root_for_path" in sv
+    assert "self._app.watched_folder_lookup = (" in sv
+    assert "watched_root_lookup" not in sv
 
 
 def test_modules_compile():

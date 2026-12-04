@@ -892,16 +892,6 @@ class _AnalyzeFileTask(QRunnable):
             pass
 
 
-def _safe_supplier_dirname(name: str) -> str:
-    """(beskod 65) Filnamn-säker leverantörsmapp: ogiltiga
-    filsystemtecken + kanter städas; tom → "Okänd leverantör"."""
-    out = "".join(
-        ch for ch in str(name or "").strip()
-        if ch not in '\\/:*?"<>|'
-    ).strip().strip(".") or "Okänd leverantör"
-    return out
-
-
 class WatchManager(QObject):
     """
     Bevakar mappar, tolkar nya filer och signalerar resultatet.
@@ -1517,11 +1507,12 @@ class WatchManager(QObject):
         self, path: Path, parsed: dict,
     ) -> str:
         """Back-sort only an exact registered attachment, never a
-        duplicate copy. (beskod 65, användarbeslut) ALLA matchade
+        duplicate copy. (beskod 65/68, användarbeslut) ALLA matchade
         original årsarkiveras — betalda som obetalda — i
-        IMPORTÅRARKIVET: <leverantörens bevakade importmapp>/<år>/,
-        eller <bevakad rot>/<leverantör>/<år>/ när leverantören
-        saknar egen mapp. Originalet under VALD exportmapp är ett
+        IMPORTÅRARKIVET: <leverantörens bevakade importmapp>/<år>/.
+        Utan EGEN mapp stannar originalet löst (beskod 68) — ingen
+        <bevakad rot>/<leverantör>/ skapas. Originalet under VALD
+        exportmapp är ett
         gammalt hem (beskod 55/56-era) och lämnas ALDRIG hit.
         Obestämda obetalda (leverantör satt men inget datum)
         lämnas lösa (beskod 45); betalda utan datum frågar efter
@@ -1605,25 +1596,18 @@ class WatchManager(QObject):
                             "SCAN_WATCH: could not ask for an archive year "
                             "for %s: %s", path, prompt_exc,
                         )
-            # (beskod 65) målet är IMPORTÅRARKIVET:
-            # <leverantörens bevakade importmapp>/<år>/ — fallback
-            # <bevakad rot>/<leverantör>/<år>/ när leverantören
-            # saknar egen mapp. (Flytten + namnkrockar sköts av den
-            # Qt-fria hjälparen; idempotent, lyfter ur gamla
-            # Arkiv/-nivåer, beskod 51.)
+            # (beskod 65/68) målet är IMPORTÅRARKIVET:
+            # <leverantörens bevakade importmapp>/<år>/ — utan EGEN
+            # mapp returneras filen orörd (stannar löst, beskod 68).
+            # (Flytten + namnkrockar sköts av den Qt-fria hjälparen;
+            # idempotent, lyfter ur gamla Arkiv/-nivåer, beskod 51.)
             sup_name = str(
                 invoice.get("supplier", "") or ""
             ).strip()
-            base_dir = ""
             folder = self.watched_folder_for_supplier(sup_name)
-            if folder is not None:
-                base_dir = str(folder)
-            else:
-                root = self.root_for_path(str(path))
-                if root:
-                    base_dir = str(
-                        Path(root) / _safe_supplier_dirname(sup_name)
-                    )
+            if folder is None:
+                return str(path)  # (beskod 68) stannar löst
+            base_dir = str(folder)
             archived = sort_paid_original_into_year_folder(
                 path, archive_date,
                 base_dir=base_dir or None,

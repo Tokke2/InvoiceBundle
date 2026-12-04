@@ -59,12 +59,14 @@ def test_no_archive_at_match():
 
 
 def test_backsort_targets_import_year_archive():
-    """(beskod 65) Backsorteringen gäller ALLA matchade — målet är
-    importårarkivet; obestämda obetalda stannar lösa."""
+    """(beskod 65/68) Backsorteringen gäller ALLA matchade — målet
+    är importårarkivet; utan egen mapp stannar originalet löst
+    (beskod 68) och obestämda obetalda stannar lösa."""
     w = _src(WATCH)
     assert "sort_paid_original_into_year_folder" in w
-    assert "(beskod 65) målet är IMPORTÅRARKIVET" in w
-    assert "Path(root) / _safe_supplier_dirname(sup_name)" in w
+    assert "(beskod 65/68) målet är IMPORTÅRARKIVET" in w
+    assert "if folder is None:\n                return str(path)" in w
+    assert "_safe_supplier_dirname" not in w
     guard = w[
         w.index("def _archive_existing_registered_original"):
         w.index("def restore_archived_file")

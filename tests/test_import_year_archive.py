@@ -9,8 +9,9 @@ exportmål för NYA klar-markeringar).
 Nya regler:
   • Matchad faktura (leverantör + datum via mallträff/manuellt val)
     → <leverantörens bevakade importmapp>/<år>/ DIREKT vid
-    registrering/matchning (SCAN_CREATE) — fallback
-    <bevakad rot>/<leverantör>/<år>/ utan egen mapp.
+    registrering/matchning (SCAN_CREATE) — utan EGEN mapp stannar
+    originalet LÖST (beskod 68, användarbeslut; ingen
+    <bevakad rot>/<leverantör>/ skapas automatiskt).
   • Svepet migrerar ALLA redan registrerade matchade (betalda som
     obetalda) vid start — «flytta även alla redan flyttade».
   • KLARA (Betald/Arkiverad) stannar i importårarkivet;
@@ -74,22 +75,23 @@ def test_matched_original_lands_in_supplier_import_year(tmp_path):
     assert Path(out2) == imp / "2015" / "2015005897 (2).pdf"
 
 
-def test_fallback_root_gets_supplier_dirname(tmp_path):
-    """Leverantör utan egen bevakad mapp → <rot>/<leverantör>/<år>/
-    (motorn bygger base_dir = rot + _safe_supplier_dirname)."""
-    root = tmp_path / "Import"
-    src = _mk(root / "faktura.pdf")
-    # samma rensning som app.py/watch_folders._safe_supplier_dirname
-    supplier = 'Pilkington "Norge"/AB'
-    dirname = "".join(
-        ch for ch in supplier.strip() if ch not in '\\/:*?"<>|'
-    ).strip().strip(".") or "Okänd leverantör"
-    assert dirname == "Pilkington NorgeAB"  # ogiltiga tecken borta
-    base = root / dirname
-    out = sort_paid_original_into_year_folder(
-        src, "2024-02-01", base_dir=str(base)
-    )
-    assert Path(out) == base / "2024" / "faktura.pdf"
+def test_no_supplier_folder_stays_loose():
+    """(beskod 68) Utan EGEN bevakad mapp stannar matchade lösa —
+    ingen <bevakad rot>/<leverantör>/<år>/ byggs automatiskt."""
+    a = APP.read_text(encoding="utf-8")
+    build = a[a.index("def _sort_paid_original"):a.index(
+        "def mark_paid"
+    )]
+    assert "_safe_supplier_dirname" not in build
+    assert "watched_root_lookup" not in build
+    assert "if not base_dir:\n            return" in build
+    w = WATCH.read_text(encoding="utf-8")
+    guard = w[
+        w.index("def _archive_existing_registered_original"):
+        w.index("def restore_archived_file")
+    ]
+    assert "_safe_supplier_dirname" not in guard
+    assert "if folder is None:\n                return str(path)" in guard
 
 
 def test_dateless_and_export_homes_are_untouched(tmp_path):
@@ -121,9 +123,10 @@ def test_engine_gates_supplier_date_and_export_home():
     assert "return" in guard
     # dörr 3: datum räknas (fakturadatum — fallback invoice_date)
     assert 'rec.get("date", "") or rec.get("invoice_date", "")' in build
-    # mål: importmappen först, rot + leverantörsnamn som fallback
+    # mål: leverantörens importmapp — utan egen mapp stannar filen
+    # löst (beskod 68); ingen rot+leverantörs-fallback
     assert 'folder_lookup = getattr(host, "watched_folder_lookup", None)' in build
-    assert "Path(root) / _safe_supplier_dirname(supplier)" in build
+    assert "_safe_supplier_dirname" not in build
 
 
 def test_scan_create_sorts_immediately_and_sweep_migrates_all():

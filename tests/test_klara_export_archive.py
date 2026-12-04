@@ -39,9 +39,10 @@ def test_paid_sort_targets_import_year_archive():
         "def mark_paid"
     )]
     assert 'folder_lookup = getattr(host, "watched_folder_lookup", None)' in build
-    assert "Path(root) / _safe_supplier_dirname(supplier)" in build
-    # fallback till bevakad rot + leverantörsnamn (beskod 51)
-    assert "watched_root_lookup" in build
+    # (beskod 68) ingen rot+leverantörs-fallback: utan egen mapp
+    # stannar originalet löst
+    assert "_safe_supplier_dirname" not in build
+    assert "watched_root_lookup" not in build
     # export-arkivet lämnas aldrig (gammalt hem, beskod 65)
     assert 'export_fn = getattr(host, "export_dir", None)' in build
     assert "lämnas orörd" in build or "lämnas ALDRIG" in build
