@@ -892,6 +892,16 @@ class _AnalyzeFileTask(QRunnable):
             pass
 
 
+def _safe_supplier_dirname(name: str) -> str:
+    """(beskod 65) Filnamn-säker leverantörsmapp: ogiltiga
+    filsystemtecken + kanter städas; tom → "Okänd leverantör"."""
+    out = "".join(
+        ch for ch in str(name or "").strip()
+        if ch not in '\\/:*?"<>|'
+    ).strip().strip(".") or "Okänd leverantör"
+    return out
+
+
 class WatchManager(QObject):
     """
     Bevakar mappar, tolkar nya filer och signalerar resultatet.
@@ -1507,24 +1517,30 @@ class WatchManager(QObject):
         self, path: Path, parsed: dict,
     ) -> str:
         """Back-sort only an exact registered attachment, never a
-        duplicate copy. (beskod 45) Endast BETALDA original
-        (Betald/Arkiverad i huvudregistret) — obetalda lämnas
-        OSORTERADE på plats i importmappen. Målet (beskod 56/59)
-        är <exportmapp>/<leverantör>/<år>/ — aldrig
-        <importmapp>/<år>/. (beskod 58) SPÄRR: ingen exportmapp
-        vald → originalet lämnas ORÖRT (inga flyttar, inga
-        frågor) förrän mappen valts i Inställningar."""
-        chosen_fn = getattr(self._app, "export_dir_chosen", None)
-        if callable(chosen_fn):
-            try:
-                if not chosen_fn():
-                    log.debug(
-                        "SCAN_WATCH: ingen exportmapp vald — "
-                        "originalet %s lämnas orörd", path,
+        duplicate copy. (beskod 65, användarbeslut) ALLA matchade
+        original årsarkiveras — betalda som obetalda — i
+        IMPORTÅRARKIVET: <leverantörens bevakade importmapp>/<år>/,
+        eller <bevakad rot>/<leverantör>/<år>/ när leverantören
+        saknar egen mapp. Originalet under VALD exportmapp är ett
+        gammalt hem (beskod 55/56-era) och lämnas ALDRIG hit.
+        Obestämda obetalda (leverantör satt men inget datum)
+        lämnas lösa (beskod 45); betalda utan datum frågar efter
+        år som förut (beskod 44)."""
+        # (beskod 65) exportmappens arkiv är permanent hem för vad
+        # som redan flyttats dit — aldrig återbryt till importen.
+        try:
+            export_fn = getattr(self._app, "export_dir", None)
+            if callable(export_fn):
+                export_root = Path(str(export_fn() or ""))
+                if (
+                    export_root.is_dir()
+                    and Path(str(path)).resolve().is_relative_to(
+                        export_root.resolve()
                     )
+                ):
                     return str(path)
-            except Exception:
-                pass
+        except Exception:
+            pass
         source_key = _norm_path_key(str(path))
         supplier = str(parsed.get("supplier", "") or "").strip().casefold()
         number = str(parsed.get("invoice_number", "") or "").strip().casefold()
@@ -1544,14 +1560,11 @@ class WatchManager(QObject):
             invoice_id = str(invoice.get("id", "") or "")
             if not callable(update_fn) or not invoice_id:
                 return str(path)
-            # (beskod 45) Obetalda original sorteras ALDRIG — de
-            # ligger kvar lösa i importmappen. Endast betalda
-            # (Betald/Arkiverad i huvudregistret, ännu ej exporterade)
-            # backsorteras hit.
-            if str(invoice.get("status", "") or "").strip() not in (
-                "Betald", "Arkiverad"
-            ):
-                return str(path)
+            # (beskod 65) ALLA matchade årsarkiveras — betalda som
+            # obetalda. Obestämda obetalda (inget datum än) stannar
+            # lösa i importmappen; betalda utan datum frågar efter
+            # år nedan (beskod 44) som förut.
+            status = str(invoice.get("status", "") or "").strip()
             archive_date = str(invoice.get("date", "") or "").strip()
             try:
                 parsed_date = datetime.fromisoformat(archive_date[:10])
@@ -1559,6 +1572,12 @@ class WatchManager(QObject):
                     raise ValueError("invoice year out of archive range")
             except (TypeError, ValueError):
                 archive_date = ""
+                # (beskod 65) obestämd obetald (leverantör satt men
+                # inget datum) stannar lösa i importmappen — ingen
+                # år-fråga; betalda utan datum frågar som förut
+                # (beskod 44).
+                if status not in ("Betald", "Arkiverad"):
+                    return str(path)
                 if not self._scan_running:
                     try:
                         try:
@@ -1586,22 +1605,28 @@ class WatchManager(QObject):
                             "SCAN_WATCH: could not ask for an archive year "
                             "for %s: %s", path, prompt_exc,
                         )
-            # (beskod 45/56/58) betalda → Klara/<leverantör>/<år>/
-            # i VALD exportmapp — aldrig längre Arkiv/<år>/ eller
-            # <importmapp>/<år>/; fallback bevakad rot när appen
-            # inte kan leverera Klara-basen.
+            # (beskod 65) målet är IMPORTÅRARKIVET:
+            # <leverantörens bevakade importmapp>/<år>/ — fallback
+            # <bevakad rot>/<leverantör>/<år>/ när leverantören
+            # saknar egen mapp. (Flytten + namnkrockar sköts av den
+            # Qt-fria hjälparen; idempotent, lyfter ur gamla
+            # Arkiv/-nivåer, beskod 51.)
+            sup_name = str(
+                invoice.get("supplier", "") or ""
+            ).strip()
             base_dir = ""
-            dir_fn = getattr(self._app, "supplier_paid_dir", None)
-            if callable(dir_fn):
-                try:
-                    base_dir = str(dir_fn(str(
-                        invoice.get("supplier", "") or ""
-                    ).strip()) or "")
-                except Exception as exc:
-                    log.warning("supplier_paid_dir: %s", exc)
+            folder = self.watched_folder_for_supplier(sup_name)
+            if folder is not None:
+                base_dir = str(folder)
+            else:
+                root = self.root_for_path(str(path))
+                if root:
+                    base_dir = str(
+                        Path(root) / _safe_supplier_dirname(sup_name)
+                    )
             archived = sort_paid_original_into_year_folder(
                 path, archive_date,
-                base_dir=base_dir or self.root_for_path(path) or None,
+                base_dir=base_dir or None,
             )
             if not archived or _norm_path_key(archived) == source_key:
                 return str(path)
@@ -1638,8 +1663,8 @@ class WatchManager(QObject):
                         )
                 invoice["attachment"] = archived
                 log.info(
-                    "SCAN_WATCH: already-registered original sorted "
-                    "%s → %s", path, archived,
+                    "SCAN_WATCH: registrerat original årsarkiverat "
+                    "i importmappen %s → %s", path, archived,
                 )
                 return archived
             except Exception as exc:

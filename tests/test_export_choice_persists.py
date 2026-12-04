@@ -117,14 +117,14 @@ def test_invoice_engine_binds_app_and_delegates():
     assert 'getattr(self._app_host, "export_dir_chosen", None)' in eng
     assert "def supplier_paid_dir(self, supplier_name: str) -> str:" in eng
     assert 'getattr(self._app_host, "supplier_paid_dir", None)' in eng
-    # _sort_paid_original använder fortfarande delegaterna + spärren
-    assert "if not self.export_dir_chosen():" in eng
-    assert "base_dir = self.supplier_paid_dir(" in eng
-    # watched_root_lookup: kan även sitta på app-kopplingen
-    assert (
-        'getattr(\n                    self._app_host, '
-        '"watched_root_lookup", None\n                )' in eng
-    )
+    # (beskod 65) motorns originalflytt riktar om till
+    # IMPORTÅRARKIVET: leverantörens importmapp först, bevakad rot
+    # + leverantörsnamn som fallback, export-arkivet lämnas ALDRIG.
+    assert 'folder_lookup = getattr(host, "watched_folder_lookup", None)' in eng
+    assert 'Path(root) / _safe_supplier_dirname(supplier)' in eng
+    assert "new_path = _sort_paid_fn(src, date, base_dir=base_dir or None)" in eng
+    assert 'export_fn = getattr(host, "export_dir", None)' in eng
+    assert "if not base_dir:\n            return" in eng
 
 
 def test_faktura_app_binds_engine_and_serves_sweep():
@@ -138,8 +138,10 @@ def test_faktura_app_binds_engine_and_serves_sweep():
         "self.invoices._sort_paid_original(rid, rec, archived=archived)"
         in app_cls
     )
+    # (beskod 65) svepet + statusmenyn går via sort_matched_original
     sweep = SWEEP.read_text(encoding="utf-8")
-    assert "app._sort_paid_original(" in sweep
+    assert "app.sort_matched_original(" in sweep
+    assert "if supplier:" in sweep
 
 
 def test_engine_mark_paid_still_sorts_original():

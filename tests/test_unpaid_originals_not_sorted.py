@@ -33,14 +33,19 @@ def _src(path: Path) -> str:
     return path.read_text(encoding="utf-8")
 
 
-def test_registration_never_moves_the_original():
+def test_registration_sorts_matched_now():
+    """(beskod 65) Matchade årsarkiveras DIREKT vid registrering;
+    obestämda stannar lösa (beskod 45) — ingen tyst bortfall."""
     t = _src(VIEW)
     assert "archive_processed_file" not in t
     assert "move_registered_original_into_year_folder" not in t
     assert "watch.archive_year_prompt" not in t
-    assert "Originalet flyttas ALDRIG vid registrering" in t
+    assert "(beskod 65, användarbeslut) MATCHAD faktura (mall-" in t
     # Själva spar-anropet finns kvar (aldrig tyst bortfall)
     assert "self._app.add_invoice(data)" in t
+    hook = t[t.index("rec = self._app.add_invoice(data)"):]
+    hook = hook[:hook.index("SCAN_CREATE: faktura skapad från")]
+    assert "self._app.sort_matched_original(" in hook
 
 
 def test_no_archive_at_match():
@@ -53,12 +58,18 @@ def test_no_archive_at_match():
     assert "note = self._learn_from_match(row, chosen)" in t
 
 
-def test_backsort_kept_for_paid_only():
+def test_backsort_targets_import_year_archive():
+    """(beskod 65) Backsorteringen gäller ALLA matchade — målet är
+    importårarkivet; obestämda obetalda stannar lösa."""
     w = _src(WATCH)
-    assert '"Betald", "Arkiverad"' in w
-    assert "base_dir=base_dir or self.root_for_path(path) or None" in w
     assert "sort_paid_original_into_year_folder" in w
-    # Metoden finns kvar för bakåtkompatibilitet/test men anropas ej
+    assert "(beskod 65) målet är IMPORTÅRARKIVET" in w
+    assert "Path(root) / _safe_supplier_dirname(sup_name)" in w
+    guard = w[
+        w.index("def _archive_existing_registered_original"):
+        w.index("def restore_archived_file")
+    ]
+    assert 'if status not in ("Betald", "Arkiverad"):' in guard
     assert "def archive_processed_file(" in w
     assert "Anropas inte längre i produktionen" in w
 

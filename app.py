@@ -486,6 +486,16 @@ def safe_app_root(name: str) -> Path:
     return preferred
 
 
+def _safe_supplier_dirname(name: str) -> str:
+    """(beskod 65) Filnamn-säker leverantörsmapp: ogiltiga
+    filsystemtecken + kanter städas; tom → "Okänd leverantör"."""
+    out = "".join(
+        ch for ch in str(name or "").strip()
+        if ch not in '\\/:*?"<>|'
+    ).strip().strip(".") or "Okänd leverantör"
+    return out
+
+
 def confine_under(root_name: str, value: Any) -> Path:
     """Tvingar value att ligga i <appmappen>/<root_name>."""
     root = safe_app_root(root_name)
@@ -3478,12 +3488,17 @@ class InvoiceEngine:
     def _sort_paid_original(
         self, rid: str, rec: dict, *, archived: bool = False,
     ) -> None:
-        """KLARA fakturors original (Betald/Arkiverad) årsarkiveras
-        PER LEVERANTÖR i vald exportmapp: <exportmappen>/
-        <leverantör>/<år>/ (beskod 59, användarens mall) — fallback
-        bevakad rot (beskod 51). Fel får aldrig stoppa markeringen —
-        bilagevägen uppdateras i registret (med återställning om den
-        inte kan sparas)."""
+        """(beskod 65, användarbeslut) MATCHAD fakturas original
+        (betalda som obetalda) årsarkiveras i IMPORTÅRARKIVET:
+        <leverantörens bevakade importmapp>/<år>/ — eller
+        <bevakad rot>/<leverantör>/<år>/ utan egen mapp (beskod 51).
+        Hit: vid registrering/matchning (SCAN_CREATE), vid
+        klarmarkering (Betald/Arkiverad, beskod 63-flödet) och i
+        svepet. Originalet under VALD exportmapp är gammalt hem och
+        lämnas ALDRIG (beskod 65). Obestämda (leverantör/datum
+        saknas) stannar lösa. Fel får aldrig stoppa markeringen —
+        bilagevägen uppdateras i registret (med återställning om
+        den inte kan sparas)."""
         if _sort_paid_fn is None or not isinstance(rec, dict):
             return
         att = str(rec.get("attachment", "") or "").strip()
@@ -3492,42 +3507,60 @@ class InvoiceEngine:
         src = Path(att)
         if not src.is_file():
             return
-        # (beskod 58) SPÄRR: INGET flyttas förrän en exportmapp är
-        # vald i Inställningar — betalda stannar där de ligger.
-        if not self.export_dir_chosen():
-            log.debug(
-                "Leverantörsmapp: ingen exportmapp vald — %s "
-                "stannar orörd", src,
-            )
+        # (beskod 65) leverantör och datum måste vara kända —
+        # obestämda stannar lösa i importmappen (beskod 45).
+        supplier = str(rec.get("supplier", "") or "").strip()
+        if not supplier:
             return
-        # (beskod 55/56/59) ALLA KLARA (Betald/Arkiverad) original
-        # årsarkiveras PER LEVERANTÖR: <exportmappen>/<leverantör>/
-        # <år>/ — oavsett vilken importmapp filen kom från.
-        # Fallback: bevakad rot (beskod 51) om exportmappen inte
-        # kan användas.
-        base_dir = ""
+        date = str(
+            rec.get("date", "") or rec.get("invoice_date", "") or ""
+        ).strip()
+        host = self._app_host
+        # (beskod 65) målet är IMPORTÅRARKIVET:
+        # <leverantörens bevakade importmapp>/<år>/ — fallback
+        # <bevakad rot>/<leverantör>/<år>/ när leverantören saknar
+        # egen mapp. ALDRIG exportmappen: originalet under VALD
+        # exportmapp är ett gammalt hem (beskod 55/56-eran) och
+        # lämnas orörd — redan arkiverade stannar.
         try:
-            base_dir = self.supplier_paid_dir(
-                str(rec.get("supplier", "") or "")
-            )
-        except Exception as exc:
-            log.warning("Leverantörsmapp kunde inte byggas: %s", exc)
-        if not base_dir:
-            lookup = getattr(self, "watched_root_lookup", None)
-            if not callable(lookup):
-                # (beskod 63) app-kopplingen kan också hålla vakten
-                lookup = getattr(
-                    self._app_host, "watched_root_lookup", None
+            export_fn = getattr(host, "export_dir", None)
+            if callable(export_fn):
+                export_root = Path(str(export_fn() or ""))
+                if (
+                    export_root.is_dir()
+                    and src.resolve().is_relative_to(
+                        export_root.resolve()
+                    )
+                ):
+                    return
+        except Exception:
+            pass
+        base_dir = ""
+        folder_lookup = getattr(host, "watched_folder_lookup", None)
+        if callable(folder_lookup):
+            try:
+                folder = folder_lookup(supplier)
+                if folder:
+                    base_dir = str(folder)
+            except Exception as exc:
+                log.warning(
+                    "Importårarkiv: leverantörsmapp %s: %s",
+                    supplier, exc,
                 )
+        if not base_dir:
+            lookup = getattr(host, "watched_root_lookup", None)
             if callable(lookup):
                 try:
-                    base_dir = str(lookup(src) or "")
+                    root = str(lookup(src) or "")
+                    if root:
+                        base_dir = str(
+                            Path(root) / _safe_supplier_dirname(supplier)
+                        )
                 except Exception as exc:
                     log.warning("watched_root_lookup %s: %s", src, exc)
-        new_path = _sort_paid_fn(
-            src, str(rec.get("date", "") or ""),
-            base_dir=base_dir or None,
-        )
+        if not base_dir:
+            return
+        new_path = _sort_paid_fn(src, date, base_dir=base_dir or None)
         if not new_path:
             return
         try:
@@ -4725,16 +4758,27 @@ class FakturaApp:
     def update_invoice(self, record_id: str, data: dict) -> dict | None:
         return self.invoices.update(record_id, data)
 
-    def _sort_paid_original(
+    def sort_matched_original(
         self, rid: str, rec: dict, *, archived: bool = False,
     ) -> None:
-        """(beskod 63) Delegat: svepet (ui.scan_import_view) anropar
-        app._sort_paid_original — skicka vidare till fakturamotorn
-        (som har leverantörs-mapparna via bind_app)."""
+        """(beskod 65) Publik ingång: årsarkivera en MATCHAD fakturas
+        original i importmappen (<leverantörens importmapp>/<år>/,
+        fallback <bevakad rot>/<leverantör>/<år>/). Anropas direkt
+        vid registrering/matchning (SCAN_CREATE) och av svepet; vid
+        klarmarkering via _sort_paid_original. Motorn har logiken
+        (import-folder-lookup + export-skydd via bind_app)."""
         try:
             self.invoices._sort_paid_original(rid, rec, archived=archived)
         except Exception as exc:
-            log.warning("sort_paid_original %s: %s", rid, exc)
+            log.warning("sort_matched_original %s: %s", rid, exc)
+
+    def _sort_paid_original(
+        self, rid: str, rec: dict, *, archived: bool = False,
+    ) -> None:
+        """(beskod 63/65) Delegat: svepet (ui.scan_import_view)
+        anropar app._sort_paid_original — samma mål som
+        sort_matched_original (importårarkivet)."""
+        self.sort_matched_original(rid, rec, archived=archived)
 
     def relocate_invoice_attachment(
         self, record_id: str, new_path: str,

@@ -66,17 +66,19 @@ def test_app_has_gate_methods():
     assert 'self.export_dir() / folder' in kl
 
 
-def test_paid_sort_returns_before_any_move_when_unchosen():
+def test_paid_sort_needs_no_export_choice_any_more():
+    """(beskod 65) Motorns originalflytt går till IMPORTÅRARKIVET —
+    ingen exportmapp krävs; dublett-arkiveringen behåller sin
+    beskod-58-spärr (test_duplicates_dir_empty_when_unchosen)."""
     t = APP.read_text(encoding="utf-8")
     sort = t[t.index("def _sort_paid_original"):t.index(
         "def mark_paid"
     )]
-    # spärren ligger FÖRE Klara-basen/flytten
-    gate = sort.index("if not self.export_dir_chosen():")
-    base = sort.index("self.supplier_paid_dir(")
+    assert "if not self.export_dir_chosen():" not in sort
     call = sort.index("new_path = _sort_paid_fn(")
-    assert gate < base < call
-    assert "SPÄRR: INGET flyttas förrän en exportmapp är" in sort
+    folder = sort.index("watched_folder_lookup")
+    export_guard = sort.index("export_fn = getattr(host")
+    assert folder < call and export_guard < folder
 
 
 def test_duplicates_dir_empty_when_unchosen():
@@ -111,16 +113,18 @@ def test_duplicate_archiving_gated():
     )
 
 
-def test_backsort_gated_and_targets_klara():
+def test_backsort_targets_import_year_archive_ungated():
+    """(beskod 65) Backsorteringen kräver ingen exportmapp — målet
+    är importårarkivet; export-arkivet lämnas ALDRIG och obestämda
+    obetalda stannar lösa (datum-frågan gäller bara betalda)."""
     t = WATCH.read_text(encoding="utf-8")
     back = t[t.index("def _archive_existing_registered_original"):]
     back = back[:back.index("\n    def ", 10)]
-    # spärren FÖRE all logik (ingen flytt, ingen årfråga)
-    assert back.index("export_dir_chosen") < back.index("source_key =")
-    assert "lämnas ORÖRT" in back
-    # mål: Klara/<leverantör>/<år> i vald exportmapp — inte Arkiv
-    assert "supplier_paid_dir" in back
-    assert "base_dir or self.root_for_path(path) or None" in back
+    assert "export_dir_chosen" not in back
+    assert "(beskod 65) målet är IMPORTÅRARKIVET" in back
+    assert "supplier_paid_dir" not in back
+    assert "Path(root) / _safe_supplier_dirname(sup_name)" in back
+    assert 'if status not in ("Betald", "Arkiverad"):' in back
     assert "Arkiv/<år>/ i importmappens rot" not in back
 
 

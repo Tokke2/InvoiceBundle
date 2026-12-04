@@ -2849,6 +2849,15 @@ class ScanImportView(QWidget):
                     )
                 except Exception:
                     pass
+                # (beskod 65) importårarkivering behöver även
+                # leverantörens bevakade importmapp (fallback:
+                # bevakad rot + leverantörsnamn).
+                try:
+                    self._app.watched_folder_lookup = (
+                        self._watch.watched_folder_for_supplier
+                    )
+                except Exception:
+                    pass
             # Parkerade filer samlas och meddelas i EN dialog
             # per skanningsomgång — otolkbara fakturor ska
             # aldrig försvinna tyst i parkeringen.
@@ -5416,13 +5425,14 @@ class ScanImportView(QWidget):
                     )
                     src = Path(healed_path)
                 supplier = str(rec.get("supplier", "") or "").strip()
-                status = str(rec.get("status", "") or "").strip()
-                # (beskod 55) KLARA (Betald/Arkiverad) återbryts
-                # ALDRIG till importmappen — de tillhör Klara-
-                # arkivet i exportmappen (sorteras nedan).
+                # (beskod 65) ALLA matchade (betalda som obetalda)
+                # räddas in till leverantörens importmapp och
+                # årsarkiveras DÄR. Originalet under VALD exportmapp
+                # är gammalt hem (beskod 55/56-eran) och lämnas
+                # ALDRIG — motorn har skyddet.
                 folder = (
                     watch.watched_folder_for_supplier(supplier)
-                    if status not in ("Betald", "Arkiverad")
+                    if supplier
                     else None
                 )
                 if folder is not None:
@@ -5444,10 +5454,12 @@ class ScanImportView(QWidget):
                             ):
                                 rec["attachment"] = new_path
                                 stats["moved"] += 1
-                status = str(rec.get("status", "") or "").strip()
-                if status in ("Betald", "Arkiverad"):
+                # (beskod 65) årsarkivering i importmappen för alla
+                # matchade — motorn hoppar över obestämda (ingen
+                # leverantör/datum) och export-arkiverade.
+                if supplier:
                     before = str(rec.get("attachment", "") or "")
-                    app._sort_paid_original(
+                    app.sort_matched_original(
                         rid, rec, archived=archived
                     )
                     fresh = engine.get(rid) or {}
@@ -9993,12 +10005,13 @@ class ScanImportView(QWidget):
             ).strip()
             if original_attachment and not data.get("attachment"):
                 data["attachment"] = original_attachment
-            # (beskod 45) Originalet lämnas OSORTERAT på sin plats:
-            # obetalda original ligger kvar lösa i importmappen — de
-            # flyttas ALDRIG till årsmappar. Endast BETALDA original
-            # årssorteras (Arkiv/<år>/ i importmappens rot, beskod
-            # 24/44) vid Betald-markering eller export via
-            # app._sort_paid_original.
+            # (beskod 65, användarbeslut) MATCHAD faktura (mall-
+            # träff eller manuellt val, leverantör + datum kända)
+            # årsarkiveras DIREKT vid registrering/matchning:
+            # <leverantörens importmapp>/<år>/ (fallback
+            # <bevakad rot>/<leverantör>/<år>/). Obestämda (ingen
+            # leverantör/datum) ligger kvar lösa i importmappen
+            # (beskod 45) tills matchningen ger dem ett hem.
             # Datumhygien: aldrig spara sunkig OCR-text som datum.
             archive_date = str(
                 data.get("date") or data.get("invoice_date") or ""
@@ -10017,6 +10030,21 @@ class ScanImportView(QWidget):
             # Registration is the commit point: the original file is
             # never moved here — only the store save decides success.
             rec = self._app.add_invoice(data)
+            # (beskod 65) matchad + daterad → årsarkiveras NU, inte
+            # först vid klarmarkering. Misslyckad flytt stoppar
+            # aldrig registreringen (originalet stannar löst).
+            try:
+                self._app.sort_matched_original(
+                    str(
+                        rec.get("id", "?")
+                        if isinstance(rec, dict) else "?"
+                    ),
+                    rec if isinstance(rec, dict) else {},
+                )
+            except Exception as sort_exc:
+                log.warning(
+                    "SCAN_CREATE årsarkivering: %s", sort_exc
+                )
             log.info(
                 "SCAN_CREATE: faktura skapad från %s → id=%s nummer=%s "
                 "belopp=%s",

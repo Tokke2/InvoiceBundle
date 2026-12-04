@@ -139,7 +139,7 @@ def test_app_uses_supplier_paid_dir_and_export_dir():
     assert "def supplier_paid_dir(self" in t
     assert 'self.export_dir() / folder' in t
     assert "_supplier_folder(supplier_name)" in t
-    assert "<leverantör>/<år>/ (beskod 59" in t
+    assert "<leverantör>/<år>/ och dubbletter hamnar i" in t
     assert "def supplier_for_file(self" in t
     assert "def _apply_export_base(self)" in t
     assert 'if key == "export_path":' in t

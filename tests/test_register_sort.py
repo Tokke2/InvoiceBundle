@@ -84,9 +84,11 @@ def test_sweep_covers_main_and_archive_registers():
     assert '(getattr(app, "invoices", None), False),' in t
     assert '(getattr(app, "_archive", None), True),' in t
     assert "app.relocate_invoice_attachment(" in t
-    # betalda i JSON-filerna årssorteras (beskod 24-flödet)
-    assert 'if status in ("Betald", "Arkiverad"):' in t
-    assert "app._sort_paid_original(" in t
+    # (beskod 65) ALLA matchade i båda registren årssorteras till
+    # importmappens årsarkiv (betalda som obetalda)
+    assert "app.sort_matched_original(" in t
+    assert "if supplier:" in t
+    assert '(beskod 65) ALLA matchade (betalda som obetalda)' in t
     # fel stoppar aldrig — per post (beskod 57: stats-räknare i chunk)
     assert 'stats["errors"] += 1' in t
 

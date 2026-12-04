@@ -1,10 +1,15 @@
-"""Matchning/registrering flyttar ALDRIG originalet (beskod 45).
+"""Årsarkivering i importmappen — beskod 65 (användarbeslut).
 
-Ersätter beskod 32/34 ("arkiv vid match"): obetalda original ligger
-kvar lösa i importmappen och får ALDRIG flyttas till årsmappar.
-Endast BETALDA original årssorteras — Arkiv/<år>/ i importmappens
-rot (beskod 24/44) — vid Betald-markering eller export via
-app._sort_paid_original; dubbletter hamnar i dubbletter/<år>/.
+REVERSERAR beskod 45:s del om "aldrig flyttas": MATCHAD faktura
+(leverantör + datum kända via mallträff eller manuellt val)
+årsarkiveras DIREKT vid registrering/matchning i IMPORTÅRARKIVET:
+<leverantörens bevakade importmapp>/<år>/ — fallback
+<bevakad rot>/<leverantör>/<år>/ (beskod 51). Obestämda (ingen
+leverantör/datum) stannar lösa i importmappen. Originalet under
+VALD exportmapp är gammalt hem (beskod 55/56-eran) och lämnas
+ALDRIG. Dubbletter hamnar fortfarande i <leverantör>/dublett/
+(beskod 59). Flyttmaskin: sort_paid_original_into_year_folder
+(konfliktsäker, idempotent, lyfter ur gamla Arkiv-nivåer).
 
 Qt-filer kan inte importeras i sandboxen (ingen libGL/PySide) —
 kontraktet låses med text-lås + kompilering, enligt etablerat mönster.
@@ -37,11 +42,18 @@ def test_match_flow_moves_nothing():
     assert "note = self._learn_from_match(row, chosen)" in t
 
 
-def test_registration_flow_moves_nothing():
+def test_registration_sorts_matched_now():
+    """(beskod 65) SCAN_CREATE årsarkiverar matchade original DIREKT
+    efter add_invoice — misslyckad flytt stoppar aldrig registrer-
+    ingen. Gamla beskod-32/34-ingångarna finns fortfarande inte."""
     t = _src(VIEW)
     assert "archive_processed_file" not in t
     assert "move_registered_original_into_year_folder" not in t
     assert "watch.archive_year_prompt" not in t
+    hook = t[t.index("rec = self._app.add_invoice(data)"):]
+    hook = hook[:hook.index("SCAN_CREATE: faktura skapad från")]
+    assert "self._app.sort_matched_original(" in hook
+    assert "SCAN_CREATE årsarkivering: %s" in hook
 
 
 def test_paid_flow_hooks_are_untouched():
@@ -52,13 +64,29 @@ def test_paid_flow_hooks_are_untouched():
     assert "def _sort_paid_original(" in t
 
 
-def test_backsort_kept_for_paid_only():
-    """(beskod 45) Bevakarens backsortering gäller endast BETALDA
-    original — målet är Klara/<leverantör>/<år>/ i vald exportmapp
-        (beskod 56/58)."""
+def test_backsort_targets_import_year_archive():
+    """(beskod 65) Bevakarens backsortering gäller ALLA matchade
+    original — målet är importårarkivet (<leverantörens
+    importmapp>/<år>/, fallback <bevakad rot>/<leverantör>/<år>/).
+    Originalet under VALD exportmapp lämnas ALDRIG; obestämda
+    obetalda (ingen datum) stannar lösa."""
     w = _src(WATCH)
-    assert '"Betald", "Arkiverad"' in w
-    assert "base_dir=base_dir or self.root_for_path(path) or None" in w
+    assert "(beskod 65) målet är IMPORTÅRARKIVET" in w
+    assert "self.watched_folder_for_supplier(sup_name)" in w
+    assert "Path(root) / _safe_supplier_dirname(sup_name)" in w
+    assert "base_dir=base_dir or None," in w
+    # export-arkivet lämnas aldrig (gammalt hem)
+    assert "SCAN_WATCH: ingen exportmapp vald" not in w.split(
+        "def _archive_duplicate_copy"
+    )[0].split("def _archive_existing_registered_original")[-1]
+    guard = w[
+        w.index("def _archive_existing_registered_original"):
+        w.index("def restore_archived_file")
+    ]
+    assert 'if status not in ("Betald", "Arkiverad"):' in guard
+    assert "return str(path)" in guard.split(
+        'if status not in ("Betald", "Arkiverad"):'
+    )[1]
     # arkiv-/dubbletter-mappar skannas fortfarande aldrig
     assert 'd.lower() not in ("arkiv", DUPLICATE_FOLDER_NAME)' in w
 
