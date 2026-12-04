@@ -960,6 +960,20 @@ if _QT_AVAILABLE:
                 self.setMinimumWidth(440)
                 self.resize(780, 860)
             self._update_responsive_direction(self.width())
+            # (beskod 67) tomma kanaler → dölj QR/länkar + info-text
+            # (i slutet av __init__ — ALLT widget-bygge är klart)
+            self._apply_unconfigured_guard()
+            if not donation_channels_available():
+                self._lbl_not_configured = QLabel(
+                    tr("donate.not_configured")
+                )
+                self._lbl_not_configured.setObjectName(
+                    "DonateNotConfigured"
+                )
+                self._lbl_not_configured.setWordWrap(True)
+                self._payments_layout.insertWidget(
+                    0, self._lbl_not_configured
+                )
 
         def _apply_dialog_styles(self) -> None:
             if self._dark:
@@ -1376,19 +1390,6 @@ if _QT_AVAILABLE:
                     background-color: {close_hover};
                 }}
             """)
-            self._apply_unconfigured_guard()
-            # (beskod 67) tomma kanaler → info-text i stället för QR
-            if not donation_channels_available():
-                self._lbl_not_configured = QLabel(
-                    tr("donate.not_configured")
-                )
-                self._lbl_not_configured.setObjectName(
-                    "DonateNotConfigured"
-                )
-                self._lbl_not_configured.setWordWrap(True)
-                self._payments_layout.insertWidget(
-                    0, self._lbl_not_configured
-                )
 
         # ── (beskod 67) kanal-guard: tomma kanaler döljer QR/länkar ──
         _HIDDEN_CHANNEL_OBJECT_NAMES = (
