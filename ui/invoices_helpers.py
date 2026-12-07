@@ -1388,6 +1388,57 @@ CURRENCIES: list[str] = [
     "SEK", "EUR", "USD", "NOK", "DKK", "GBP", "CHF",
 ]
 
+# (beskod 70) Standardkurs för nya registreringar i främmande valuta:
+# hur många SEK per enhet. USD enligt användarens exempel (11,5);
+# övriga valutor måste användaren fylla i själv (fältet börjar tomt).
+# Senast använda kurs per valuta sparas i settings["exchange_rates"]
+# och vinner över standarden nästa gång.
+DEFAULT_EXCHANGE_RATES: dict[str, float] = {
+    "USD": 11.5,
+}
+
+
+def parse_exchange_rate(text: str) -> float | None:
+    """Qt-fri: tolka kursfältet — "11,5" / "11.50" / "11,50 SEK" →
+    11.5. None för tomt/ogiltigt/≤ 0 (kursen MÅSTE vara positiv)."""
+    raw = str(text or "").strip()
+    if not raw:
+        return None
+    for ch in " SEKkrEURUSDNOKDKKGBPCHF":
+        raw = raw.replace(ch, "")
+    raw = raw.replace(",", ".").strip()
+    try:
+        rate = float(raw)
+    except (TypeError, ValueError):
+        return None
+    if not rate > 0:
+        return None
+    return rate
+
+
+def compute_sek_amount(amount: float, rate: float) -> float:
+    """Qt-fri: SEK-belopp = belopp i valutan × kurs (2 decimaler)."""
+    try:
+        return round(float(amount) * float(rate), 2)
+    except (TypeError, ValueError):
+        return 0.0
+
+
+def format_rate_sv(rate: float) -> str:
+    """Qt-fri: kurs på svenskt format — 11.5 → "11,5", 11.55 → "11,55"."""
+    s = f"{float(rate):.2f}".replace(".", ",")
+    return s.rstrip("0").rstrip(",") or "0"
+
+
+def format_sek_preview(orig: float, cur: str, rate: float) -> str:
+    """Qt-fri: förhandsgranskningen under beloppsfältet —
+    "100 USD × 11,5 = 1 150,00 SEK"."""
+    sek = compute_sek_amount(orig, rate)
+    return (
+        f"{fmt_amount(orig, cur)} × {format_rate_sv(rate)} = "
+        f"{fmt_amount(sek, 'SEK')}"
+    )
+
 HIST_COLUMNS: list[tuple[str, int]] = [
     ("Datum",          150),
     ("Antal fakturor",  90),
@@ -2736,6 +2787,18 @@ class InvoiceDialog(QDialog):
         self._default_currency = default_currency
         self._app_core = app_core
         self._is_edit = bool(existing)
+        # (beskod 70) Senast använda växelkurs per valuta — från
+        # settings["exchange_rates"] (överskrider standardkurserna).
+        self._saved_rates: dict = {}
+        try:
+            saved = app_core.settings.get("exchange_rates", {})
+            if isinstance(saved, dict):
+                self._saved_rates = {
+                    str(k): float(v) for k, v in saved.items()
+                    if isinstance(v, (int, float)) and float(v) > 0
+                }
+        except Exception:
+            self._saved_rates = {}
         # Värdet OCR-fältet fick av leverantörsregeln (OCR =
         # fakturanummer). Användarens egen ändring rörs aldrig.
         self._ocr_auto_value = ""
@@ -3074,10 +3137,13 @@ class InvoiceDialog(QDialog):
             lambda s: self.f_sign.setCurrentIndex(0 if s > 0 else 1)
         )
 
-        # "kr"-etikett efter beloppsfältet (suffix utanför texten)
+        # "kr"-etikett efter beloppsfältet (suffix utanför texten).
+        # (beskod 70) Dynamisk: följer valda valutan ("kr" för SEK,
+        # valutakoden för främmande valuta).
         kr_label = QLabel(tr("dashboard.currency"))
         kr_label.setFont(make_font(14, True))
         kr_label.setStyleSheet("background:transparent;")
+        self._lbl_amount_suffix = kr_label
 
         amount_widget = QWidget()
         amount_widget.setStyleSheet("background:transparent;")
@@ -3088,6 +3154,32 @@ class InvoiceDialog(QDialog):
         amount_layout.addWidget(self.f_total, stretch=1)
         amount_layout.addWidget(kr_label)
         pf.addRow(tr("invdialog.amount"), amount_widget)
+
+        # (beskod 70) Kursrad + SEK-förhandsgranskning — syns ENDAST
+        # när valutan inte är SEK. Kurs = hur många SEK per valutaenhet
+        # (t.ex. 11,5 för USD). SEK-beloppet = beloppet × kursen och är
+        # det som sparas i total_amount (alla summeringar står i SEK).
+        self.f_rate = AmountLineEdit(placeholder="0,00")
+        self.f_rate.setFont(make_tabular_font(14, True))
+        self.f_rate.setMinimumHeight(44)
+        self.f_rate.setToolTip(tr("invdialog.rate_tip"))
+        self._lbl_rate_suffix = QLabel("SEK")
+        self._lbl_rate_suffix.setFont(make_font(13, True))
+        self._lbl_rate_suffix.setStyleSheet("background:transparent;")
+        rate_widget = QWidget()
+        rate_widget.setStyleSheet("background:transparent;")
+        rate_layout = QHBoxLayout(rate_widget)
+        rate_layout.setContentsMargins(0, 0, 0, 0)
+        rate_layout.setSpacing(10)
+        rate_layout.addWidget(self.f_rate, stretch=1)
+        rate_layout.addWidget(self._lbl_rate_suffix)
+        self._rate_row = rate_widget
+        pf.addRow(tr("invdialog.rate"), rate_widget)
+
+        self._lbl_sek_preview = QLabel()
+        self._lbl_sek_preview.setFont(make_font(11))
+        self._lbl_sek_preview.setStyleSheet("background:transparent;")
+        pf.addRow("", self._lbl_sek_preview)
 
         # Typ-indikator (FAKTURA / KREDITFAKTURA)
         self._lbl_type = QLabel()
@@ -3130,6 +3222,12 @@ class InvoiceDialog(QDialog):
         self.f_currency.setFont(make_font(12))
         self.f_currency.addItems(CURRENCIES)
         self.f_currency.setCurrentText(self._default_currency)
+        # (beskod 70) valutaväxling: kursrad + live-SEK-belopp
+        self.f_currency.currentIndexChanged.connect(
+            self._on_currency_changed
+        )
+        self.f_total.textChanged.connect(self._update_sek_preview)
+        self.f_rate.textChanged.connect(self._update_sek_preview)
 
         self.f_status = QComboBox()
         self.f_status.setMinimumHeight(34)
@@ -3331,11 +3429,86 @@ class InvoiceDialog(QDialog):
         if idx >= 0:
             self.f_currency.setCurrentIndex(idx)
 
+        # (beskod 70) redigering: visa ORIGINALBELOPPET (i valutan) +
+        # kursen som användes. Gamla poster utan kurs: 1,0 så värdet
+        # bevaras exakt (ingen omvandling av gamla belopp).
+        orig = d.get("amount_original")
+        if isinstance(orig, (int, float)) and float(orig) != 0:
+            self.f_total.setValue(abs(float(orig)))
+        rate_saved = d.get("exchange_rate")
+        if self._currency() != "SEK":
+            if isinstance(rate_saved, (int, float)) and rate_saved > 0:
+                self.f_rate.setValue(float(rate_saved))
+            elif not self.f_rate.text().strip():
+                self.f_rate.setValue(1.0)
+
         idx = self.f_status.findData(d.get("status", "Obetald"))
         if idx >= 0:
             self.f_status.setCurrentIndex(idx)
 
         self.f_note.setPlainText(d.get("note", ""))
+
+    # ── Valuta + växelkurs (beskod 70) ─────────────────────────────────
+
+    def _currency(self) -> str:
+        return self.f_currency.currentText()
+
+    def _rate_for(self, cur: str) -> float | None:
+        """Förvald kurs för valutan: senast använd (settings) →
+        standard (DEFAULT_EXCHANGE_RATES) → None (måste anges)."""
+        if cur in self._saved_rates:
+            return float(self._saved_rates[cur])
+        return DEFAULT_EXCHANGE_RATES.get(cur)
+
+    def _current_rate(self) -> float | None:
+        """Parsad kurs från fältet (None när tomt/ogiltigt)."""
+        return parse_exchange_rate(self.f_rate.text())
+
+    def _on_currency_changed(self, *_args) -> None:
+        """(beskod 70) SEK → ingen kurs behövs (dölj raden). Främmande
+        valuta → visa kursrad, förifyll senast använda/standardkurs."""
+        cur = self._currency()
+        is_sek = cur == "SEK"
+        self._rate_row.setVisible(not is_sek)
+        self._lbl_sek_preview.setVisible(not is_sek)
+        self._lbl_amount_suffix.setText("kr" if is_sek else cur)
+        self._lbl_rate_suffix.setText(f"SEK per {cur}")
+        if not is_sek and not self.f_rate.text().strip():
+            prefill = self._rate_for(cur)
+            if prefill:
+                self.f_rate.setValue(prefill)
+        self._update_sek_preview()
+
+    def _update_sek_preview(self, *_args) -> None:
+        """(beskod 70) Live-rad under beloppet:
+        "100 USD × 11,5 = 1 150,00 SEK" — eller upmaning om kurs
+        saknas. Dold helt för SEK."""
+        cur = self._currency()
+        if cur == "SEK":
+            self._lbl_sek_preview.setVisible(False)
+            return
+        orig = self.f_total.value()
+        rate = self._current_rate()
+        if rate is None:
+            self._lbl_sek_preview.setText(
+                tr("invdialog.rate_needed", cur=cur)
+            )
+            return
+        self._lbl_sek_preview.setText(
+            format_sek_preview(orig, cur, rate)
+        )
+
+    def _save_rate_memory(self, cur: str, rate: float) -> None:
+        """(beskod 70) Spara senast använda kurs per valuta i
+        settings["exchange_rates"] — förifylls nästa gång. Fel
+        (inga inställningar) stoppar aldrig registreringen."""
+        try:
+            self._saved_rates[cur] = float(rate)
+            settings = getattr(self._app_core, "settings", None)
+            if settings is not None and hasattr(settings, "set"):
+                settings.set("exchange_rates", dict(self._saved_rates))
+        except Exception:
+            pass
 
     # ── Validering ───────────────────────────────────────────────────────
 
@@ -3368,6 +3541,21 @@ class InvoiceDialog(QDialog):
             )
             self.f_total.setFocus()
             return
+
+        # (beskod 70) främmande valuta KRÄVER en positiv kurs —
+        # annars kan SEK-beloppet inte beräknas och inget sparas.
+        cur = self._currency()
+        rate = None
+        if cur != "SEK":
+            rate = self._current_rate()
+            if rate is None:
+                QMessageBox.warning(
+                    self,
+                    tr("invdialog.validation"),
+                    tr("invdialog.rate_needed", cur=cur),
+                )
+                self.f_rate.setFocus()
+                return
 
         # OCR = fakturanummer om leverantören valt det och fältet
         # fortfarande är tomt (värdet sparas med fakturan).
@@ -3417,6 +3605,10 @@ class InvoiceDialog(QDialog):
                 self.f_category.text(),
             )
 
+        # (beskod 70) kom ihåg kursen för valutan till nästa gång
+        if cur != "SEK" and rate is not None:
+            self._save_rate_memory(cur, rate)
+
         self.accept()
 
     def _get_supplier(self) -> str:
@@ -3434,6 +3626,25 @@ class InvoiceDialog(QDialog):
 
     # ── Resultat ─────────────────────────────────────────────────────────
 
+    def _amount_and_rate(self) -> tuple[float, float, float]:
+        """(beskod 70) (total_sek, original_signerad, kurs).
+
+        SEK: kurs 1.0 och total = beloppet som det står. Främmande
+        valuta: total = beloppet × kursen — total_amount är ALLTID i
+        SEK (summeringar, dashboard och export räknar oförändrat i
+        SEK). Originalet sparas signerat (kredit −)."""
+        sign = self.f_sign.currentData()
+        cur = self._currency()
+        if cur == "SEK":
+            rate = 1.0
+            total = round(self.f_total.value() * sign, 2)
+        else:
+            rate = parse_exchange_rate(self.f_rate.text()) or 1.0
+            total = compute_sek_amount(
+                self.f_total.value() * sign, rate
+            )
+        return total, round(self.f_total.value() * sign, 2), rate
+
     def get_data(self) -> dict:
         """
         Returnerar fakturadata som dict.
@@ -3441,8 +3652,7 @@ class InvoiceDialog(QDialog):
         Redo att skickas till app.add_invoice() / app.update_invoice().
         Ingen momsberäkning — belopp sparas exakt som användaren anger.
         """
-        sign = self.f_sign.currentData()
-        total = round(self.f_total.value() * sign, 2)
+        total, amount_original, rate = self._amount_and_rate()
 
         pd = self.f_payment_date.date()
         payment_date = (
@@ -3462,10 +3672,13 @@ class InvoiceDialog(QDialog):
             "due_date": self.f_due_date.date().toString("yyyy-MM-dd"),
             "payment_date": payment_date,
             "total_amount": total,
+            # (beskod 70) originalbelopp i valutan + kursen som användes
+            "amount_original": amount_original,
+            "exchange_rate": rate,
             "vat_amount": 0.0,
             "amount_ex_vat": total,
             "vat_percent": 0,
-            "currency": self.f_currency.currentText(),
+            "currency": cur,
             "status": self.f_status.currentData() or "Obetald",
             "note": self.f_note.toPlainText().strip(),
         }

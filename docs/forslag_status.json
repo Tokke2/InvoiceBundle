@@ -2,10 +2,10 @@
   "version": 1,
   "rule": "Varje 10:e användarbesked i sessionen utlöser en förslagslista med 10 nya förslag som ALDRIG återbrukar tidigare levererade förslag.",
   "milestone_every": 10,
-  "user_messages_so_far": 69,
-  "next_milestone": 70,
-  "next_batch_id": 8,
-  "next_proposal_id": 86,
+  "user_messages_so_far": 70,
+  "next_milestone": 80,
+  "next_batch_id": 9,
+  "next_proposal_id": 96,
   "batches_delivered": [
     {
       "batch": 1,
@@ -140,6 +140,23 @@
       ],
       "delivered_at_user_message": 60,
       "file": "docs/FORSLAG-BATCH-7.md"
+    },
+    {
+      "batch": 8,
+      "proposal_ids": [
+        86,
+        87,
+        88,
+        89,
+        90,
+        91,
+        92,
+        93,
+        94,
+        95
+      ],
+      "delivered_at_user_message": 70,
+      "file": "docs/FORSLAG-BATCH-8.md"
     }
   ],
   "used_proposal_ids": [
@@ -227,6 +244,16 @@
     82,
     83,
     84,
-    85
+    85,
+    86,
+    87,
+    88,
+    89,
+    90,
+    91,
+    92,
+    93,
+    94,
+    95
   ]
 }

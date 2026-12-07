@@ -1305,6 +1305,9 @@ _STRINGS: dict[str, dict[str, str]] = {
 
     # ── Fakturadialog & Exporthistorik ───────────────────────────────
     "invdialog.amount_tip": {"sv": "Positivt = faktura (+) · Negativt = kredit (−)", "en": "Positive = invoice (+) · Negative = credit (−)"},
+    "invdialog.rate": {"sv": "Kurs (SEK per valuta)", "en": "Rate (SEK per unit)"},
+    "invdialog.rate_tip": {"sv": "Hur många SEK per enhet av valutan? T.ex. 11,5 för USD — beloppet 100 USD blir 1 150,00 SEK.", "en": "How many SEK per unit of the currency? E.g. 11.5 for USD — an amount of 100 USD becomes 1,150.00 SEK."},
+    "invdialog.rate_needed": {"sv": "Ange en växelkurs: hur många SEK per {cur}?", "en": "Enter an exchange rate: how many SEK per {cur}?"},
     "invdialog.currency_suffix": {"sv": " kr", "en": " SEK"},
     "invdialog.ocr_ph": {"sv": "Lämna tomt om fakturan saknar OCR", "en": "Leave blank if the invoice has no OCR"},
     "invdialog.supplier_missing": {"sv": "Leverantör saknas.", "en": "Supplier is missing."},

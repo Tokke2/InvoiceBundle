@@ -124,17 +124,21 @@ def test_forslag_batch_2_delivered_with_fresh_ids():
     b6 = _read("docs/FORSLAG-BATCH-6.md")
     for pid in range(66, 76):
         assert f"## {pid}." in b6, pid
-    # Batch 7 (beskod 60, milstolpe): ID 76-85 levererade —
-    # nästa milstolpe 70, nästa lista ID 86-95
+    # Batch 7 (beskod 60, milstolpe): ID 76-85 levererade
     b7 = _read("docs/FORSLAG-BATCH-7.md")
     for pid in range(76, 86):
         assert f"## {pid}." in b7, pid
-    assert status["next_milestone"] == 70
-    assert status["next_proposal_id"] == 86
-    assert status["next_batch_id"] == 8
-    assert len(status["used_proposal_ids"]) == 85
-    assert len(set(status["used_proposal_ids"])) == 85
-    assert status["batches_delivered"][-1]["batch"] == 7
+    # Batch 8 (beskod 70, milstolpe): ID 86-95 levererade —
+    # nästa milstolpe 80, nästa lista ID 96-105
+    b8 = _read("docs/FORSLAG-BATCH-8.md")
+    for pid in range(86, 96):
+        assert f"## {pid}." in b8, pid
+    assert status["next_milestone"] == 80
+    assert status["next_proposal_id"] == 96
+    assert status["next_batch_id"] == 9
+    assert len(status["used_proposal_ids"]) == 95
+    assert len(set(status["used_proposal_ids"])) == 95
+    assert status["batches_delivered"][-1]["batch"] == 8
 
 
 def test_new_rule_workflow_codified_in_rules_files():
