@@ -1200,6 +1200,40 @@ def ensure_window_on_screen(window: QWidget) -> bool:
         return False
 
 
+def _get_alog() -> Any:
+    """(beskod 69) alog() ur advanced_logger — strukturerade rader
+    med action-tag i Avancerad logg. None utan pluginet; loggning
+    är aldrig kritiskt. (Samma mönster som main._get_alog.)"""
+    import importlib
+
+    for name in ("advanced_logger", "plugins.advanced_logger"):
+        mod = sys.modules.get(name)
+        if mod is None:
+            try:
+                mod = importlib.import_module(name)
+            except Exception:
+                continue
+        fn = getattr(mod, "alog", None)
+        if callable(fn):
+            return fn
+    return None
+
+
+def _trace(action: str, msg: str, level: int = logging.INFO,
+           **ctx: Any) -> None:
+    """(beskod 69) Strukturerat tray-visningsspår: action-taggad rad
+    i Avancerad logg (logger=MainWindow), vanlig logg-rad som
+    fallback när pluginet saknas. Kraschar aldrig."""
+    try:
+        alog = _get_alog()
+        if alog is not None:
+            alog(action, msg, level=level, logger="MainWindow", **ctx)
+        else:
+            log.log(level, "%s: %s %s", action, msg, ctx or "")
+    except Exception:
+        pass
+
+
 def _wrap_scroll(widget: QWidget) -> QScrollArea:
     """Wrappar en widget i QScrollArea — mushjul-scroll i alla flikar."""
     sa = QScrollArea()
@@ -3920,25 +3954,170 @@ class MainWindow(QMainWindow):
                 except Exception:
                     pass
 
+    def _window_diag(self) -> dict:
+        """(beskod 69) Tillståndsdiagnos för tray-visningsspåret —
+        exakt de flaggor som avgör om visningen kan lyckas."""
+        d: dict = {}
+        try:
+            d["minimized"] = bool(self.isMinimized())
+            d["maximized"] = bool(self.isMaximized())
+            d["visible"] = bool(self.isVisible())
+            d["active"] = bool(self.isActiveWindow())
+            try:
+                st = int(self.windowState())
+                names = []
+                for flag, bit in (
+                    ("minimized", 0x00000001),
+                    ("maximized", 0x00000002),
+                    ("fullscreen", 0x00000004),
+                    ("active", 0x00000008),
+                ):
+                    if st & bit:
+                        names.append(flag)
+                d["state"] = "|".join(names) or "normal"
+            except Exception:
+                d["state"] = "?"
+            g = self.geometry()
+            d["geom"] = f"{g.x()},{g.y()} {g.width()}x{g.height()}"
+            try:
+                scr = self.screen()
+                d["screen"] = str(scr.name()) if scr is not None else "?"
+            except Exception:
+                d["screen"] = "?"
+            tray = getattr(self, "tray", None)
+            d["tray"] = bool(
+                tray is not None and tray.isVisible()
+            )
+        except Exception:
+            d["diag_err"] = True
+        return d
+
     def _bring_to_front(self) -> None:
-        """Visar och fokuserar fönstret."""
+        """Visar och fokuserar fönstret.
+
+        (beskod 69) AVANCERAT SPÅR: varje väg loggas och uppskjutna
+        kontroller rapporterar OM fönstret verkligen blev synligt
+        och aktivt. Bakgrund: Windows nekar SetForegroundWindow
+        TYST när anroparen saknar förgrunden (tray-klick ger den
+        skallet) — fönstret blinkar till eller syns inte alls,
+        även när Qt anmäller "aktiverat". Nu ser loggen exakt
+        VAD som hände: väg (återställ/visa/redan synlig),
+        andraförsök 120 ms senare och eftersyn 400 ms senare."""
         self._startup_hide_guard_active = False
         self._startup_minimized_to_taskbar = False
+        _trace("TRAY_SHOW", "Tar fram fönstret", logging.DEBUG,
+               **self._window_diag())
         if self.isMinimized():
             if self.isMaximized():
                 self.showMaximized()
             else:
                 self.showNormal()
+            _trace("TRAY_SHOW", "Återställde minimerat fönster",
+                   logging.DEBUG, maximized=bool(self.isMaximized()))
         elif not self.isVisible():
             # show() respekterar sparat tillstånd (maximerat/normalt) —
             # showNormal() skulle tvinga ner ett maximerat fönster.
             self.show()
+            _trace("TRAY_SHOW", "Visade gömt fönster", logging.DEBUG)
         # Även ett "synligt" fönster kan ligga på en bortkopplad
         # skärm — då är raise/activate verkningslösa. Skärmvakten
         # flyttar tillbaka det så tray-klick ALLTID visar fönstret.
-        ensure_window_on_screen(self)
+        try:
+            moved = ensure_window_on_screen(self)
+            if moved:
+                _trace("TRAY_SHOW",
+                       "Fönstret låg på bortkopplad skärm — "
+                       "flyttat till primärskärmen")
+        except Exception:
+            pass
         self.raise_()
         self.activateWindow()
+        # (beskod 69) skallet kan återta förgrunden en stund efter
+        # klicket — försök igen och verifiera sedan slutläget.
+        try:
+            QTimer.singleShot(120, self._tray_front_retry)
+            QTimer.singleShot(400, self._tray_front_verify)
+        except Exception:
+            pass
+
+    def _force_windows_foreground(self) -> bool:
+        """(beskod 69) Windows-specifikt förgrundstvång.
+
+        activateWindow() nekas ofta av Windows förgrundslås när
+        appen inte har förgrunden (exakt vad ett tray-klick ger).
+        Etablerad lösning: en engångs-Alt-händelse släpper låset
+        och SetForegroundWindow tillåts sedan. False på andra OS
+        eller vid fel — aldrig krasch."""
+        if sys.platform != "win32":
+            return False
+        try:
+            if getattr(self, "_tray_disable_windows_force", False):
+                return False  # (beskod 69) avstängt under test
+            import ctypes
+
+            user32 = ctypes.windll.user32
+            hwnd = int(self.winId())
+            if not hwnd:
+                return False
+            # Alt ner + upp (VK_MENU=0x12, KEYEVENTF_KEYUP=0x02):
+            # gör denna tråd "interaktiv" så låset släpper.
+            user32.keybd_event(0x12, 0, 0, 0)
+            user32.keybd_event(0x12, 0, 0x02, 0)
+            ok = bool(user32.SetForegroundWindow(hwnd))
+            err = int(user32.GetLastError()) if not ok else 0
+            _trace(
+                "TRAY_FOREGROUND",
+                "Windows förgrundstvång utfört" if ok else
+                "Windows nekade SetForegroundWindow",
+                logging.INFO if ok else logging.WARNING,
+                ok=ok, err=err,
+            )
+            return ok
+        except Exception as exc:
+            _trace("TRAY_FOREGROUND",
+                   "förgrundstvång kastade fel", logging.DEBUG,
+                   err=str(exc))
+            return False
+
+    def _tray_front_retry(self) -> None:
+        """(beskod 69) Andraförsök 120 ms efter tray-klick."""
+        try:
+            if self.isActiveWindow():
+                return
+            before = self._window_diag()
+            self.raise_()
+            self.activateWindow()
+            ok = self._force_windows_foreground()
+            _trace("TRAY_SHOW_RETRY",
+                   "Andraförsök utfört" if ok else
+                   "Andraförsök skickat (Windows-tvång ej tillgängligt)",
+                   logging.DEBUG, **before)
+        except Exception as exc:
+            _trace("TRAY_SHOW_RETRY",
+                   "andraförsök kastade fel", logging.DEBUG,
+                   err=str(exc))
+
+    def _tray_front_verify(self) -> None:
+        """(beskod 69) Eftersyn 400 ms efter tray-klick: slutläget
+        rapporteras. Inte aktivt → VARNING i felloggen med hela
+        diagnosen — SVARET på 'varför syns inte fönstret'."""
+        try:
+            d = self._window_diag()
+            if d.get("active") and d.get("visible"):
+                _trace("TRAY_SHOW_VERIFY",
+                       "Fönstret synligt och aktivt", logging.DEBUG, **d)
+                return
+            _trace(
+                "TRAY_SHOW_FAILED",
+                "Fönstret blev inte aktivt efter tray-klick"
+                + (" — syns men fokus nekades (Windows förgrundslås)"
+                   if d.get("visible") else
+                   " — INTE synligt (gömning/återställning snappade?)"),
+                logging.WARNING, **d,
+            )
+        except Exception as exc:
+            _trace("TRAY_SHOW_VERIFY",
+                   "eftersyn kastade fel", logging.DEBUG, err=str(exc))
 
     def _minimize_to_tray_enabled(self) -> bool:
         """Ska minimering gömma fönstret till systemfältet?
