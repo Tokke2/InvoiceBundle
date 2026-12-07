@@ -1503,6 +1503,97 @@ class WatchManager(QObject):
             )
         return dest
 
+    def _attach_scanned_original(
+        self, path: Path, parsed: dict,
+    ) -> str:
+        """(beskod 73) Manuellt registrerad faktura får sitt original.
+
+        Användaren kan registrera en faktura MANUELLT (fakturanummer
+        i JSON-filen, ingen bilaga). När en inkommande fil i bevakad
+        mapp har SAMMA leverantör + fakturanummer är det postens
+        original — inte en dublett: filen LÄNKAS till posten
+        (attachment uppdateras) och årsarkiveras i leverantörens
+        importmapp (<importmapp>/<år>/), exakt som beskod 65/68.
+
+        Datum: postens datum först, därefter tolkat datum (validerat).
+        Ingen giltig datum → obestämd obetald stannar löst i
+        importmappen (beskod 45) men LÄNKAS ändå; betalda utan datum
+        plockas av beskod 44-årsfrågan vid nästa skanning (posten har
+        nu en attachment → backsorteringen tar den). Utan EGEN
+        leverantörsmapp stannar filen löst (beskod 68) — länkad.
+        Returnerar slutvägen, eller "" när inget matchar (då tar
+        dubblettkopian över som förut)."""
+        supplier = str(parsed.get("supplier", "") or "").strip()
+        number = str(parsed.get("invoice_number", "") or "").strip()
+        if not supplier or not number:
+            return ""
+        parsed_date = str(parsed.get("date", "") or "").strip()
+        try:
+            if parsed_date:
+                datetime.fromisoformat(parsed_date[:10])
+            else:
+                parsed_date = ""
+        except (TypeError, ValueError):
+            parsed_date = ""
+        for invoice in self._invoices():
+            if (
+                str(invoice.get("supplier", "") or "").strip().casefold()
+                != supplier.casefold()
+                or str(invoice.get("invoice_number", "") or "").strip()
+                .casefold() != number.casefold()
+                or str(invoice.get("attachment", "") or "").strip()
+            ):
+                continue  # ej samma post / har redan en fil
+            invoice_id = str(invoice.get("id", "") or "").strip()
+            if not invoice_id:
+                continue
+            sup_name = str(invoice.get("supplier", "") or "").strip()
+            folder = self.watched_folder_for_supplier(sup_name)
+            archive_date = str(invoice.get("date", "") or "").strip()
+            try:
+                if archive_date:
+                    datetime.fromisoformat(archive_date[:10])
+                else:
+                    archive_date = parsed_date
+            except (TypeError, ValueError):
+                archive_date = parsed_date
+            if folder is None:
+                # (beskod 68) ingen egen mapp → stannar löst, länkad
+                target = str(path)
+            elif archive_date:
+                target = (
+                    sort_paid_original_into_year_folder(
+                        path, archive_date, base_dir=str(folder),
+                    )
+                    or str(path)
+                )
+            else:
+                # obestämd (inget datum) → löst i importmappen, länkad
+                target = str(path)
+            update_fn = getattr(self._app, "update_invoice", None)
+            if not callable(update_fn):
+                return ""
+            try:
+                ok = update_fn(
+                    invoice_id, {"attachment": target}
+                )
+            except Exception as exc:
+                log.warning(
+                    "SCAN_WATCH: länkning av registrerad "
+                    "faktura %s misslyckades: %s", invoice_id, exc,
+                )
+                return ""
+            if not ok:
+                return ""
+            log.info(
+                "SCAN_WATCH: %s matchade MANUELLT registrerad faktura "
+                "%s (%s) — länkad%s",
+                path.name, number, sup_name,
+                f" + årsarkiverad i {folder}" if folder else " (löst)",
+            )
+            return target
+        return ""
+
     def _archive_existing_registered_original(
         self, path: Path, parsed: dict,
     ) -> str:
@@ -3330,6 +3421,7 @@ class WatchManager(QObject):
                 parsed.get("invoice_number", ""),
             )
         ):
+            linked_registered = False
             if exact_attachment:
                 # Filen ÄR den registrerade fakturans original —
                 # backsorteras till Arkiv/ (befintligt beteende).
@@ -3337,6 +3429,15 @@ class WatchManager(QObject):
                     path, parsed
                 )
             else:
+                # (beskod 73) Manuellt registrerad faktura (nummer i
+                # JSON, ingen bilaga) → inkommande fil är dess
+                # ORIGINAL: länkas till posten + årsarkiveras. Låt
+                # inte den gamla dublettsorteringen ta den först.
+                final_path = self._attach_scanned_original(
+                    path, parsed
+                )
+                linked_registered = bool(final_path)
+            if not linked_registered:
                 # Dubblettkopia av en redan registrerad faktura:
                 # importeras inte — arkiveras i dubbletter/<år>/.
                 final_path = (
@@ -3349,8 +3450,12 @@ class WatchManager(QObject):
                 **base_info,
                 "path": final_path,
                 "file": Path(final_path).name,
-                "result": "duplicate-invoice",
-                "verified_duplicate": True,
+                "result": (
+                    "registered-original"
+                    if linked_registered
+                    else "duplicate-invoice"
+                ),
+                "verified_duplicate": not linked_registered,
                 "supplier": str(parsed.get("supplier", "") or ""),
                 "invoice_number": str(parsed.get("invoice_number", "") or ""),
             }
