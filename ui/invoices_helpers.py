@@ -158,23 +158,38 @@ BASE_DIR: Path = Path(__file__).parent.parent.resolve()
 
 
 def open_file(path: str | Path) -> None:
-    """Öppnar en fil med OS:ets standardprogram. Multi-OS."""
+    """Öppnar en fil med OS:ets standardprogram. Multi-OS.
+
+    (beskod 71) Windows kör os.startfile FÖRST — den nativa vägen
+    är mest driftsäkra för Högerklick → Öppna original; det har
+    hänt att QDesktopServices tyst gjorde inget på vissa maskiner.
+    Vald väg LOGGAS alltid (OPEN_PATH) så next support runda ser
+    exakt vad som skedde."""
     p = Path(path)
     if not p.exists():
         log.warning("open_file: filen hittades inte: %s", p)
         return
+    if CURRENT_PLATFORM == "windows":
+        try:
+            os.startfile(str(p))  # type: ignore[attr-defined]
+            log.info("OPEN_PATH: startfile %s", p)
+            return
+        except Exception as exc:
+            log.warning("OPEN_PATH: startfile misslyckades %s: %s", p, exc)
     try:
         QDesktopServices.openUrl(QUrl.fromLocalFile(str(p)))
-    except Exception:
-        try:
-            if CURRENT_PLATFORM == "windows":
-                os.startfile(str(p))  # type: ignore[attr-defined]
-            elif CURRENT_PLATFORM == "macos":
-                subprocess.Popen(["open", str(p)])
-            else:
-                subprocess.Popen(["xdg-open", str(p)])
-        except Exception as exc:
-            log.error("open_file fallback-fel: %s", exc)
+        log.info("OPEN_PATH: desktopservices %s", p)
+        return
+    except Exception as exc:
+        log.warning("OPEN_PATH: desktopservices misslyckades %s: %s", p, exc)
+    try:
+        if CURRENT_PLATFORM == "macos":
+            subprocess.Popen(["open", str(p)])
+        else:
+            subprocess.Popen(["xdg-open", str(p)])
+        log.info("OPEN_PATH: subprocess %s", p)
+    except Exception as exc:
+        log.error("open_file: alla vägar misslyckades %s: %s", p, exc)
 
 
 def print_file(path: str | Path) -> bool:
@@ -202,7 +217,12 @@ def print_file(path: str | Path) -> bool:
 
 
 def open_folder(path: str | Path) -> None:
-    """Öppnar en mapp i OS:ets filhanterare. Skapar aldrig utanför appmappen."""
+    """Öppnar en mapp i OS:ets filhanterare. Skapar aldrig utanför appmappen.
+
+    (beskod 71) Windows kör explorer.exe FÖRST via os.startfile —
+    nativt och driftsäkert; QDesktopServices har tyst vägrat på vissa
+    Windows-maskiner (högerklick → Öppna mapp kändes dött). Vald
+    väg + sökväg LOGGAS alltid (OPEN_PATH)."""
     p = Path(path)
     try:
         probe = p.resolve() if p.exists() else (BASE_DIR / p) if not p.is_absolute() else p
@@ -211,18 +231,27 @@ def open_folder(path: str | Path) -> None:
         log.warning("Öppnar inte mapp utanför appmappen: %s", p)
         p = BASE_DIR / "exports"
     p.mkdir(parents=True, exist_ok=True)
+    if CURRENT_PLATFORM == "windows":
+        try:
+            os.startfile(str(p))  # type: ignore[attr-defined]
+            log.info("OPEN_PATH: startfile %s", p)
+            return
+        except Exception as exc:
+            log.warning("OPEN_PATH: startfile misslyckades %s: %s", p, exc)
     try:
         QDesktopServices.openUrl(QUrl.fromLocalFile(str(p)))
-    except Exception:
-        try:
-            if CURRENT_PLATFORM == "windows":
-                os.startfile(str(p))  # type: ignore[attr-defined]
-            elif CURRENT_PLATFORM == "macos":
-                subprocess.Popen(["open", str(p)])
-            else:
-                subprocess.Popen(["xdg-open", str(p)])
-        except Exception as exc:
-            log.error("open_folder fallback-fel: %s", exc)
+        log.info("OPEN_PATH: desktopservices %s", p)
+        return
+    except Exception as exc:
+        log.warning("OPEN_PATH: desktopservices misslyckades %s: %s", p, exc)
+    try:
+        if CURRENT_PLATFORM == "macos":
+            subprocess.Popen(["open", str(p)])
+        else:
+            subprocess.Popen(["xdg-open", str(p)])
+        log.info("OPEN_PATH: subprocess %s", p)
+    except Exception as exc:
+        log.error("open_folder: alla vägar misslyckades %s: %s", p, exc)
 
 
 # ═════════════════════════════════════════════════════════════════════

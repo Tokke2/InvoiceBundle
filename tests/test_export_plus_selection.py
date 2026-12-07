@@ -76,14 +76,12 @@ def test_methods_use_selection_cap_and_status():
     assert "def _unmark_selected_for_export(self) -> None:" in t
     # återanvänder radvals-accessorn (markera = radmarkering)
     assert "ids = self._selected_ids()" in t
-    # samma 10-tak som kryssrutorna
-    assert (
-        "room = max(0, EXPORT_MARK_LIMIT - len(self._marked_export_ids))"
-        in t
-    )
-    assert '"invoices.export_mark_limit", n=EXPORT_MARK_LIMIT,' in t
+    # (beskod 72) samma MJUKA tak som kryssrutorna: alla valda
+    # markeras efter ja-bekräftelse (dialog vid över 10)
+    assert "self._confirm_over_mark_limit(" in t
+    assert '"invoices.export_mark_limit", n=EXPORT_MARK_LIMIT))' in t
     # tydlig status — aldrig tyst
-    assert 'tr("invoices.mark_plus_done", n=len(picked))' in t
+    assert 'tr("invoices.mark_plus_done", n=len(ids))' in t
     assert 'tr("invoices.mark_plus_select_one")' in t
     assert '"invoices.unmark_minus_done", n=removed' in t
     # tabellen uppdateras (kryssrutorna syns direkt)

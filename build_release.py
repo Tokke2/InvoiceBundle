@@ -58,6 +58,7 @@ RELEASE_FILES: tuple[str, ...] = (
     "ui/yearly_report.py",
     "plugins/learning_logger.py",
     "plugins/log_archive.py",
+    "plugins/status_backup.py",
     "plugins/pdf_export.py",
     "plugins/pdf_export_helpers.py",
     "plugins/python_update_scheduler.py",

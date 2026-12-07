@@ -1,17 +1,20 @@
-"""Exportens markeringstak och standardval (användarkrav, besked 19).
+"""Exportens markeringstak och standardval.
 
 Qt-fria tester som låser:
 
-1. Högst 10 rader kan markeras för export samtidigt — både rad-
-   kryssrutorna och "Markera valda" fyller bara upp till taket
-   (EXPORT_MARK_LIMIT i ui/invoices_helpers.py) och överflödget
-   sägs tydligt i statusraden.
+1. (beskod 72, användarbeslut) TAKET ÄR MJUKT: fler än 10 valda
+   får markeras och följer ALLTID med i beräkningen och exporten
+   som EN PDF (ingen uppdelning i delar). När markeringen passerar
+   taket visas EN bekräftelse (ja/nej) — ja släpper igenom och
+   frågar inte igen under sessionen; nej avbryter den nya
+   kryssningen. (Beskod 19:s hårda avslag är borttaget.)
 2. "Export med original" är standardvalet: utan sparad inställning
    gäller all_pages (export_include_originals=True default), och
    komboboxen väljer alltid den sparade/beräknade moden vid start.
-3. Exportfiler delas redan i högst 10 rader (MAX_PER_EXPORT_FILE).
+3. chunk-hjälparna (MAX_PER_EXPORT_FILE) lever kvar i helpers-modulen
+   men vyn använder dem inte längre — exporten är EN fil.
 
-Qt-sviterna (test_invoices_layout, test_payment_focus m.fl.) täcker
+Qt-sviterna (test_export_chunking, test_invoices_layout) täcker
 detaljbeteendet i CI med riktig Qt.
 """
 
@@ -40,16 +43,36 @@ def test_export_mark_limit_is_ten_and_single_sourced():
     assert view.count("        EXPORT_MARK_LIMIT,\n") == 2
 
 
-def test_marking_respects_the_cap():
+def test_marking_cap_is_soft_with_yes_no_confirm():
     view = _src(VIEW)
-    # Kryssruteflödet: tak kontrolleras FÖRE tillägg, avslag sägs
+    # (beskod 72) grinden finns men släpper igenom på ja:
     assert (
         "len(self._marked_export_ids) >= EXPORT_MARK_LIMIT" in view
     )
-    assert '"invoices.export_mark_limit"' in view
-    # Markera-valda: fyller bara upp till rummet ([:room])
-    assert "shown[:room]" in view
-    assert "EXPORT_MARK_LIMIT - len(self._marked_export_ids)" in view
+    assert "def _confirm_over_mark_limit" in view
+    assert '"invoices.export_over_limit_body"' in view
+    assert "self._over_limit_ok = True" in view  # ja → fråga ej igen
+    # ingen hård avslag-return längre: ja lägger till raden
+    assert "self._marked_export_ids.add(str(rid))" in view
+    # Markera visade/valda: ALLA markeras efter bekräftelse
+    assert "self._marked_export_ids |= set(shown)" in view
+    assert "self._marked_export_ids |= set(ids)" in view
+    assert "shown[:room]" not in view
+    assert "EXPORT_MARK_LIMIT - len(self._marked_export_ids)" not in view
+    # flaggan initieras
+    assert "self._over_limit_ok: bool = False" in view
+    # statusen vid ja: allt exporteras som EN fil
+    assert '"invoices.export_over_limit_ok"' in view
+
+
+def test_export_is_one_file_no_splitting():
+    """(beskod 72) -delXavN-uppdelningen borttagen ur vyn: chunk-
+    hjälparna importeras men kallas inte; EN fil med ALLA rader."""
+    view = _src(VIEW)
+    assert "chunks = [list(exportable)]" in view
+    assert "-del{idx" not in view
+    assert "chunk_settlement_rows(settlement)" not in view
+    assert "chunk_export_rows(exportable)" not in view
 
 
 def test_export_with_originals_is_the_default_choice():

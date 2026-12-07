@@ -29,6 +29,12 @@ def _qapp():
     return QApplication.instance() or QApplication([])
 
 
+def VIEW_SRC() -> str:
+    return (PROJECT_DIR / "ui" / "invoices_view.py").read_text(
+        encoding="utf-8"
+    )
+
+
 def _row(i, supplier="Pilkington", due=None, amount=100.0):
     return {
         "id": str(i), "supplier": supplier,
@@ -253,36 +259,39 @@ def _run_export(tmp_path, monkeypatch, rows, force_split=False):
         view.close()
 
 
-def test_export_over_ten_rows_splits_files(tmp_path, monkeypatch):
-    # Fler rader än taket → flera filer. (Vy-testet tvingar
-    # splitten vid 2/fil av sandbox-skäl — se _run_export.)
+def test_export_over_ten_rows_is_one_file_with_all_rows(
+    tmp_path, monkeypatch,
+):
+    """(beskod 72, användarbeslut) UPPDELNINGEN ÄR BORTTAGEN:
+    valda fakturor följer ALLTID med i beräkningen och exporteras
+    som EN PDF — oavsett antal (inget -delXavN)."""
     rows = [_row(i + 1) for i in range(4)]
     app, exporter, view = _run_export(
         tmp_path, monkeypatch, rows, force_split=True
     )
 
-    assert [len(c[0]) for c in exporter.calls] == [2, 2]
-    names = [Path(c[1]).name for c in exporter.calls]
-    assert names == [
-        "fakturalista_120000-del1av2.pdf",
-        "fakturalista_120000-del2av2.pdf",
-    ]
-    # Standardläget är alla originalets sidor.
-    assert all(c[2]["include_originals"] is True for c in exporter.calls)
-    assert all(
-        c[2]["original_first_page_only"] is False
-        for c in exporter.calls
+    # force_split-kroken kan inte längre dela: vyn skickar HELA
+    # urvalet som EN chunk (chunk_export_rows används ej i vyn).
+    assert len(exporter.calls) == 1
+    assert len(exporter.calls[0][0]) == 4
+    assert Path(exporter.calls[0][1]).name == (
+        "fakturalista_120000.pdf"  # inget -delXavN-suffix
     )
-    # Allt arkiverat exakt en gång + en historikpost per fil
+    # Standardläget är alla originalets sidor.
+    assert exporter.calls[0][2]["include_originals"] is True
+    assert exporter.calls[0][2]["original_first_page_only"] is False
+    # Allt arkiverat exakt en gång + en historikpost för filen
     assert len(app.archived) == 4
     assert len({rid for rid, _f in app.archived}) == 4
     assert all(
         f.get("status") == "Betald" for _r, f in app.archived
     )
-    assert len(view._export_history.calls) == 2
+    assert len(view._export_history.calls) == 1
     assert "4 poster exporterade och markerade som Betald" \
         in _DIALOG["text"]
-    assert "fakturalista_120000-del2av2.pdf" in _DIALOG["text"]
+    assert "fakturalista_120000.pdf" in _DIALOG["text"]
+    # -del-suffixet finns inte i vyn längre (beskod 72)
+    assert "-del" not in VIEW_SRC()
 
 
 def test_export_4_rows_keeps_single_plain_filename(

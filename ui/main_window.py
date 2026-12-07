@@ -2011,6 +2011,16 @@ class MainWindow(QMainWindow):
         bind_icon(a_backup, "backup", size=15)
         m_file.addAction(a_backup)
 
+        # (beskod 71) importera statusbackup (vid ominstallation)
+        a_status_import = QAction(
+            tr("menu.import_status_backup"), self
+        )
+        a_status_import.triggered.connect(
+            self._import_status_backup_dialog
+        )
+        bind_icon(a_status_import, "restore", size=15)
+        m_file.addAction(a_status_import)
+
         a_exports = QAction(tr("menu.open_exports"), self)
         a_exports.triggered.connect(self._open_export_folder)
         bind_icon(a_exports, "folder", size=15)
@@ -4305,6 +4315,72 @@ class MainWindow(QMainWindow):
             6000,
         )
         self._update_att_betala_bar()
+
+    def _import_status_backup_dialog(self) -> None:
+        """(beskod 71) Välj mapp med statusbackup-filer och applicera.
+
+        Statusbackuper är EN .jsonl per leverantör (bet/obetald,
+        fylls på dagligen vid förändring). Vid ominstallation väljer
+        användaren mappen (default: den gamla datamappens
+        status_backup/) och appen applicerar statusarna på posterna
+        som finns — skapar ALDRIG nya. Resultatet rapporteras i en
+        dialog: antal filer, applicerade, betalningsdatum satta och
+        saknade (med exempellista)."""
+        from PySide6.QtWidgets import QFileDialog
+
+        start = ""
+        try:
+            start = str(self._app.status_backup_dir())
+        except Exception:
+            start = str(Path.home())
+        folder = QFileDialog.getExistingDirectory(
+            self,
+            tr("menu.import_status_backup"),
+            start,
+        )
+        if not folder:
+            return
+        try:
+            stats = self._app.import_status_backup(Path(folder))
+        except Exception as exc:
+            QMessageBox.critical(
+                self, tr("main.backup_error_title"), str(exc)
+            )
+            return
+        if stats.get("error"):
+            QMessageBox.warning(
+                self,
+                tr("main.backup_title"),
+                tr(
+                    "status_backup.import_error",
+                    err=str(stats["error"]),
+                ),
+            )
+            return
+        rows = ""
+        if stats.get("missing"):
+            rows = tr(
+                "status_backup.import_missing_rows",
+                rows="\n".join(
+                    f"• {m}"
+                    for m in (stats.get("missing_rows") or [])[:8]
+                ),
+            )
+        QMessageBox.information(
+            self,
+            tr("main.backup_title"),
+            tr(
+                "status_backup.import_done",
+                files=stats.get("files", 0),
+                applied=stats.get("applied", 0),
+                pd=stats.get("payment_dates", 0),
+                missing=stats.get("missing", 0),
+                rows=rows,
+            ),
+        )
+        log.info(
+            "STATUSBACKUP IMPORT klar: %s (mapp=%s)", stats, folder
+        )
 
     def _manual_backup(self) -> None:
         """Skapar en backup via app.backup."""

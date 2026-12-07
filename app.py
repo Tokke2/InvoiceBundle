@@ -81,6 +81,7 @@ except ImportError:  # fristående körning utan ui-paketet
         _supplier_folder = None
 from typing import Any, Callable
 
+
 # ═════════════════════════════════════════════════════════════════════
 #  LOGGING — rör aldrig en redan konfigurerad root-logger (main.py äger den)
 # ═════════════════════════════════════════════════════════════════════
@@ -4526,6 +4527,22 @@ class FakturaApp:
         # utan detta kastade _sort_paid_original AttributeError och
         # originalen flyttades aldrig (varken vid markering eller svep).
         self.invoices.bind_app(self)
+        # (beskod 71) DAGLIG STATUSBACKUP per leverantör: en .jsonl
+        # per leverantör i <data>/status_backup/ — fylls PÅ (aldrig
+        # nya filer), högst en rad per dygn och bara vid förändring
+        # (bet/obetald m.m.). Kört även vid start → fångar upp
+        # ändringar sedan senaste körningen.
+        self.status_backup = None
+        try:
+            import importlib as _imp
+
+            _sb = _imp.import_module("plugins.status_backup")
+            self.status_backup = _sb.StatusBackupManager(db_path)
+            self.invoices_store.on_change(self._status_backup_hook)
+            self.status_backup.check(self)
+        except Exception as exc:
+            log.warning("status_backup init: %s", exc)
+            self.status_backup = None
         # Engångsflytt: befintliga exporterade/betalda ur
         # huvudfilen till en JSON per leverantör i data/betalda/.
         try:
@@ -5203,6 +5220,36 @@ class FakturaApp:
 
     def get_recent_changes(self, n: int = 50) -> list[dict]:
         return self.changelog.recent(n)
+
+    def _status_backup_hook(self, *args) -> None:
+        """(beskod 71) DataStore.on_change → daglig statusvakten.
+
+        Kallas vid varje sparning av huvudfilen; vakten själv har
+        dygns- och förändringsgrinden (fyller på EN rad per dygn och
+        leverantör när status ändrats). Kastar aldrig."""
+        try:
+            if self.status_backup is not None:
+                self.status_backup.check(self)
+        except Exception as exc:
+            log.warning("status_backup hook: %s", exc)
+
+    def import_status_backup(self, folder: Path) -> dict:
+        """(beskod 71) Importera statusbackup (vid ominstallation):
+        applicera sparade bet/obetald-statusar på registren. Skapar
+        aldrig nya poster — saknade rapporteras."""
+        import importlib as _imp
+
+        sb = _imp.import_module("plugins.status_backup")
+        return sb.import_status_backup(self, Path(str(folder or "")))
+
+    def status_backup_dir(self) -> Path:
+        """Mappen med statusbackup-filerna (en fil per leverantör)."""
+        try:
+            if self.status_backup is not None:
+                return Path(self.status_backup._dir)
+        except Exception:
+            pass
+        return self._db_dir() / "status_backup"
 
     def create_backup(self, label: str = "") -> Path | None:
         return self.backup.create(label)

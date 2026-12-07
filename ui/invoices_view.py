@@ -397,6 +397,8 @@ class InvoicesView(QWidget):
         # ÄR exportvalet, men mängden bor här så markeringen
         # överlever filterbyte och refresh (återappliceras per id).
         self._marked_export_ids: set[str] = set()
+        # (beskod 72) EN över-10-bekräftelse per session räcker.
+        self._over_limit_ok: bool = False
         self._page_count_cache: dict[tuple, int] = {}
         self._displayed_ids: list[str] = []
         self._populating_table = False
@@ -1372,36 +1374,70 @@ class InvoicesView(QWidget):
         self._update_buttons()
 
     def _on_export_mark_changed(self, rid: str, checked: bool) -> None:
-        """Tar emot kryssrutans exportval från QAbstractTableModel."""
+        """Tar emot kryssrutans exportval från QAbstractTableModel.
+
+        (beskod 72) RIKTIGTAKET är borttaget: valda fakturor måste
+        ALLTID följa med i beräkningen (Att betala + exporten) —
+        inget avslag, ingen uppdelning i delar. Över 10 markerade
+        visas EN bekräftelse (ja/nej) per markeringstillfälle; nej
+        avbryter just den nya kryssningen."""
         if getattr(self, "_populating_table", False) or not rid:
             return
         if checked:
             if (
                 rid not in self._marked_export_ids
                 and len(self._marked_export_ids) >= EXPORT_MARK_LIMIT
+                and not self._confirm_over_mark_limit(
+                    len(self._marked_export_ids) + 1
+                )
             ):
-                # Tak (användarkrav): högst 10 rader markerade samtidigt.
+                # (beskod 72) användaren sa nej till >10 — avstå.
                 self._apply_table_selection()
-                self._status(tr(
-                    "invoices.export_mark_limit", n=EXPORT_MARK_LIMIT,
-                ))
                 return
             self._marked_export_ids.add(str(rid))
         else:
             self._marked_export_ids.discard(str(rid))
         self._update_export_buttons()
 
-    def _mark_all_shown(self) -> None:
-        """Markerar rader som visas just nu för export — högst 10."""
-        shown = [i for i in self._displayed_ids if i]
-        room = max(0, EXPORT_MARK_LIMIT - len(self._marked_export_ids))
-        picked = shown[:room]
-        self._marked_export_ids |= set(picked)
-        if len(shown) > len(picked):
-            # Fler synliga än taket tillåter — säg det tydligt.
+    def _confirm_over_mark_limit(self, n: int) -> bool:
+        """(beskod 72) Dialog när markeringen passerar 10: exportera
+        alla valda trots att de överstiger gränsen? Ja = fortsätt
+        (ALLT räknas, INGEN uppdelning i delar), nej = avstå.
+        Ja-minns-läge: frågan visas EN gång per session."""
+        if getattr(self, "_over_limit_ok", False):
+            return True
+        reply = QMessageBox.question(
+            self,
+            tr("invoices.export_over_limit_title"),
+            tr(
+                "invoices.export_over_limit_body",
+                n=n,
+                cap=EXPORT_MARK_LIMIT,
+            ),
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.Yes,
+        )
+        if reply == QMessageBox.StandardButton.Yes:
+            self._over_limit_ok = True  # EN fråga per session räcker
             self._status(tr(
-                "invoices.export_mark_limit", n=EXPORT_MARK_LIMIT,
+                "invoices.export_over_limit_ok", n=n,
             ))
+            return True
+        self._status(tr("invoices.export_mark_limit", n=EXPORT_MARK_LIMIT))
+        return False
+
+    def _mark_all_shown(self) -> None:
+        """Markerar rader som visas just nu för export.
+
+        (beskod 72) ALLA synliga markeras — passerar det taket visas
+        EN bekräftelse (ja/nej); ja = allt med, ingen uppdelning."""
+        shown = [i for i in self._displayed_ids if i]
+        total = len(self._marked_export_ids | set(shown))
+        if total > EXPORT_MARK_LIMIT and not self._confirm_over_mark_limit(
+            total
+        ):
+            return
+        self._marked_export_ids |= set(shown)
         self._apply_table_selection()
 
     def _clear_export_selection(self) -> None:
@@ -1419,15 +1455,13 @@ class InvoicesView(QWidget):
         if not ids:
             self._status(tr("invoices.mark_plus_select_one"))
             return
-        room = max(0, EXPORT_MARK_LIMIT - len(self._marked_export_ids))
-        picked = ids[:room]
-        self._marked_export_ids |= set(picked)
-        if len(ids) > len(picked):
-            self._status(tr(
-                "invoices.export_mark_limit", n=EXPORT_MARK_LIMIT,
-            ))
-        else:
-            self._status(tr("invoices.mark_plus_done", n=len(picked)))
+        total = len(self._marked_export_ids | set(ids))
+        if total > EXPORT_MARK_LIMIT and not self._confirm_over_mark_limit(
+            total
+        ):
+            return
+        self._marked_export_ids |= set(ids)
+        self._status(tr("invoices.mark_plus_done", n=len(ids)))
         self._apply_table_selection()
 
     def _unmark_selected_for_export(self) -> None:
@@ -4887,21 +4921,18 @@ class InvoicesView(QWidget):
             )
             return
 
-        # ── Exportera i filer om MAX 10 fakturarader ───────────────────
-        # Varje faktura är en egen rad i PDF:en; fler än 10 rader
-        # delas i flera filer (…-del1avN.pdf, …-del2avN.pdf, …)
-        # med originalen fördelade på sina egna fakturor. Samma
-        # betalningsdatum gäller alla delfiler i exporten, och
-        # historik + arkivering sker per fil. Misslyckas en delfil
-        # stannar exporten där — resten förblir oexporterat.
-        # Delavräknade kreditfakturor minskar med det avräknade beloppet
-        # och behåller sitt kvarvarande saldo som Obetald till nästa gång.
+        # ── Exportera i EN fil (beskod 72, användarbeslut) ─────────────
+        # «om man väljer mer än 10 fakturor ska ändå alla följa med
+        # i beräkningen ej dela upp i delar»: uppdelningen -delXavN
+        # är BORTTAGEN — hela urvalet (oavsett antal) exporterar som
+        # EN PDF med ALLA rader + originalen; beräkningen (Att betala,
+        # netto efter krediter) är alltid för HELA urvalet. Delavräknade
+        # kreditfakturor minskar med det avräknade beloppet och behåller
+        # sitt kvarvarande saldo som Obetald till nästa gång.
+        # (MAX_PER_EXPORT_FILE/chunk-hjälparna lever kvar för annan
+        # användning men används inte längre här.)
 
-        chunks = (
-            chunk_settlement_rows(settlement)
-            if settlement["settled_credit_rows"] and total_invoices > 0.004
-            else chunk_export_rows(exportable)
-        )
+        chunks = [list(exportable)]
         live_credits_by_id = {
             str(r.get("id")): dict(r)
             for r in exportable
@@ -4922,11 +4953,6 @@ class InvoicesView(QWidget):
                 }
             )
             target_dir, filename = build_export_path(chunk_suppliers)
-            if len(chunks) > 1:
-                filename = (
-                    f"{Path(filename).stem}"
-                    f"-del{idx + 1}av{len(chunks)}.pdf"
-                )
             full_path = target_dir / filename
             try:
                 result = exporter.export_invoice_list(
