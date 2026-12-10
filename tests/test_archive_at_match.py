@@ -89,7 +89,7 @@ def test_backsort_targets_import_year_archive():
         'if status not in ("Betald", "Arkiverad"):'
     )[1]
     # arkiv-/dubbletter-mappar skannas fortfarande aldrig
-    assert 'd.lower() not in ("arkiv", DUPLICATE_FOLDER_NAME)' in w
+    assert 'd.lower() not in ("arkiv", DUPLICATE_FOLDER_NAME, DUBLETTE_FOLDER_NAME)' in w
 
 
 def test_paid_sort_lands_in_year_folder_and_lifts_arkiv(tmp_path):

@@ -104,8 +104,11 @@ def test_paid_flow_and_dirs_filter_unchanged():
     app_t = _src(APP)
     assert "def _sort_paid_original(" in app_t
     w = _src(WATCH)
-    # arkiv-/dubbletter-mappar skannas fortfarande aldrig
-    assert 'd.lower() not in ("arkiv", DUPLICATE_FOLDER_NAME)' in w
+    # arkiv-/dubblett-/dublett-mappar skannas fortfarande aldrig
+    assert (
+        'd.lower() not in ("arkiv", DUPLICATE_FOLDER_NAME, '
+        'DUBLETTE_FOLDER_NAME)' in w
+    )
     # årsarkiv <importmapp>/<årtal>/ (beskod 34) oförändrat
     assert 'archive_dir = matching_root / f"{year:04d}"' in w
 

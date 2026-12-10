@@ -72,12 +72,14 @@ import os
 try:
     from ui.duplicate_archive import (
         DUPLICATE_FOLDER_NAME,
+        DUBLETTE_FOLDER_NAME,
         archive_duplicate_copy,
         sort_paid_original_into_year_folder,
     )
 except ImportError:  # fristående körning
     from duplicate_archive import (  # type: ignore[no-redef]
         DUPLICATE_FOLDER_NAME,
+        DUBLETTE_FOLDER_NAME,
         archive_duplicate_copy,
         sort_paid_original_into_year_folder,
     )
@@ -120,13 +122,26 @@ def set_scan_export_skip(path) -> None:
     _SCAN_EXPORT_SKIP = str(path or "").strip()
 
 
-def _is_scan_export_skip(dirpath) -> bool:
+def _is_scan_export_skip(dirpath, walk_root=None) -> bool:
+    """Sant när ``dirpath`` ÄR den valda exportmappen — hela det
+    subtreet hoppas (beskod 59: aldrig skanna arkivet).
+
+    (beskod 75) ``walk_root`` är roten som vandras: är exportmappen
+    SAMMA mapp som bevakade roten (användaren: «exportmapp är samma
+    som importmapp om lev namn är samma») hoppas INGET — förut
+    dog hela bevakningen tyst (dirs[:] = [] + continue redan vid
+    roten) första gången någon valde importroten som exportmapp.
+    """
     if not _SCAN_EXPORT_SKIP:
         return False
     try:
-        return Path(dirpath).resolve() == Path(
-            _SCAN_EXPORT_SKIP
-        ).resolve()
+        export = Path(_SCAN_EXPORT_SKIP).resolve()
+        here = Path(dirpath).resolve()
+        if here != export:
+            return False
+        if walk_root is not None and here == Path(walk_root).resolve():
+            return False
+        return True
     except OSError:
         return False
 
@@ -148,12 +163,12 @@ def supported_invoice_files(folder) -> list[Path]:
             # Arkiv/ = betalda original — plocka bort hela trädet.
             # dubbletter/ = arkiverade dubbletter — aldrig nya fakturor.
             # (beskod 59) vald exportmapp likaså — aldrig skanna arkiv.
-            if _is_scan_export_skip(dirpath):
+            if _is_scan_export_skip(dirpath, root):
                 dirs[:] = []
                 continue
             dirs[:] = [
                 d for d in dirs
-                if d.lower() not in ("arkiv", DUPLICATE_FOLDER_NAME)
+                if d.lower() not in ("arkiv", DUPLICATE_FOLDER_NAME, DUBLETTE_FOLDER_NAME)
             ]
             for name in names:
                 cand = Path(dirpath) / name
@@ -173,12 +188,12 @@ def iter_invoice_files(folder):
     try:
         root = Path(str(folder))
         for dirpath, dirs, names in os.walk(root):
-            if _is_scan_export_skip(dirpath):
+            if _is_scan_export_skip(dirpath, root):
                 dirs[:] = []
                 continue
             dirs[:] = [
                 d for d in dirs
-                if d.lower() not in ("arkiv", DUPLICATE_FOLDER_NAME)
+                if d.lower() not in ("arkiv", DUPLICATE_FOLDER_NAME, DUBLETTE_FOLDER_NAME)
                 and not d.startswith(".")
             ]
             for name in sorted(names, key=str.lower):
@@ -1841,12 +1856,12 @@ class WatchManager(QObject):
             targets: set[str] = set()
             if root.is_dir():
                 for dirpath, dirs, _names in os.walk(root):
-                    if _is_scan_export_skip(dirpath):
+                    if _is_scan_export_skip(dirpath, root):
                         dirs[:] = []
                         continue
                     dirs[:] = [
                         d for d in dirs
-                        if d.lower() not in ("arkiv", DUPLICATE_FOLDER_NAME)
+                        if d.lower() not in ("arkiv", DUPLICATE_FOLDER_NAME, DUBLETTE_FOLDER_NAME)
                         and not d.startswith(".")
                     ]
                     targets.add(str(Path(dirpath)))
@@ -3119,6 +3134,17 @@ class WatchManager(QObject):
             else:
                 self._reported_file_errors.pop(str(path), None)
                 self.file_recovered.emit(str(path))
+                # (beskod 75) filen kan vara en registrerad posts
+                # LIVE-original — bilagevägen pekar hit (årsarkiv i
+                # bevakad mapp, exportarkivet när exportmappen är
+                # SAMMA träd som importen, eller löst original).
+                # Då är den ingen dubblett: dublettsortering här
+                # skulle flytta bilagan till dublett/ och lämna
+                # postens bilageväg uti luften. Filen lämnas orörd
+                # och räknas som redan bearbetad — tyst.
+                if self._file_is_live_original(path):
+                    self._scan_stats["already"] += 1
+                    return
                 # Dubblett (identiskt innehåll, redan bearbetat):
                 # importeras aldrig igen — arkiveras i
                 # dubbletter/<årsarkiv>/ (besked 25) och
@@ -3261,6 +3287,31 @@ class WatchManager(QObject):
             learning,
             extract_fn=self._extract_fn,
         )
+
+    def _file_is_live_original(self, path: Path) -> bool:
+        """(beskod 75) Sant när filen är en registrerad posts
+        LIVE-original — bilagevägen pekar hit (importårarkiv
+        <importmapp>/<år>/, exportarkivet när exportmappen är
+        SAMMA träd som importen, eller löst original).
+
+        En sådan fil får ALDRIG dublettsorteras: flytten till
+        dublett/ skulle lämna postens bilaga uti luften. Hash-
+        grenen kollar detta FÖRE spärrkollen (beskod 58) så att
+        ett original aldrig räknas som spärrblockerad dubblett.
+        """
+        try:
+            target = _norm_path_key(str(path))
+        except Exception:
+            return False
+        try:
+            invoices = self._invoices() or []
+        except Exception:
+            return False
+        for inv in invoices:
+            att = str(inv.get("attachment", "") or "")
+            if att and _norm_path_key(att) == target:
+                return True
+        return False
 
     def _find_invoice_for_file(
         self, entry: dict, path: Path, digest: str, info: dict

@@ -198,7 +198,10 @@ def test_app_supplier_paid_dir_direct_structure():
 def test_watch_scans_never_enter_export_folder():
     t = WATCH.read_text(encoding="utf-8")
     assert "def set_scan_export_skip(" in t
-    assert t.count("_is_scan_export_skip(dirpath)") >= 3
+    # (beskod 75) alla tre vandringarna skickar med walk-roten:
+    # exportrot == bevakad rot («samma som importmapp») får inte
+    # hoppas — annars dog bevakningen tyst.
+    assert t.count("_is_scan_export_skip(dirpath, root)") == 3
     # dubblett-flödet routar per leverantör (parsed supplier + digest)
     assert 'getattr(self._app, "supplier_paid_dir", None)' in t
     assert 'supplier=str(parsed.get("supplier", "") or ""),' in t

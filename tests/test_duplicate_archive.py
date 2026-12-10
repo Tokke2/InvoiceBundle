@@ -98,7 +98,11 @@ def test_watch_flow_archives_both_duplicate_paths():
 def test_duplicate_subfolder_is_never_rescanned():
     t = _src(WATCH)
     # Som Arkiv/: hela trädet plockas bort från mappskanningen
-    assert 'if d.lower() not in ("arkiv", DUPLICATE_FOLDER_NAME)' in t
+    # (beskod 75: nya dublett/-namnet likaså)
+    assert (
+        'if d.lower() not in ("arkiv", DUPLICATE_FOLDER_NAME, '
+        'DUBLETTE_FOLDER_NAME)' in t
+    )
     assert 'DUPLICATE_FOLDER_NAME = "dubbletter"' in t or \
         'DUPLICATE_FOLDER_NAME = "dubbletter"' in _src(
             PROJECT_DIR / "ui" / "duplicate_archive.py"
@@ -221,8 +225,8 @@ def test_scan_enumerations_skip_the_duplicate_folder():
     varje runda och flyttas djupare."""
     wf = _src(WATCH)
     assert wf.count(
-        'not in ("arkiv", DUPLICATE_FOLDER_NAME)'
-    ) == 3  # mappskanning, strömning, watcher-vandring
+        'not in ("arkiv", DUPLICATE_FOLDER_NAME, DUBLETTE_FOLDER_NAME)'
+    ) == 3  # mappskanning, strömning, watcher-vandring (beskod 75)
 
 
 def test_already_branch_updates_processed_path_after_move():
