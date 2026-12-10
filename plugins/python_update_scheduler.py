@@ -274,13 +274,36 @@ def run_package_worker(
             **_windows_no_console_kwargs(),
         )
         assert proc.stdout is not None
+        pip_errors: list[str] = []
         for line in proc.stdout:
             text = line.rstrip()
             if text:
                 _append_log(base_dir, "pip: " + text)
+                # (beskod 74) fånga pip-felraderna så felsamlingen
+                # visar VAD som misslyckades (nätverk, behörighet,
+                # specifik paketversion) — inte bara "exit code 1".
+                low = text.lower()
+                if (
+                    "error" in low
+                    or "failed" in low
+                    or "exception" in low
+                    or "warning: retrying" in low
+                ):
+                    pip_errors.append(text)
+                elif pip_errors and text.startswith("["):
+                    # fortsättningsrad (t.ex. "[Errno 28] …") direkt
+                    # efter en felrad — hör till samma fel.
+                    pip_errors.append(text)
         code = proc.wait()
         status = "success" if code == 0 else "failed"
-        message = f"Package update exit code {code}."
+        if code == 0:
+            message = "Package update completed."
+        else:
+            tail = " | ".join(pip_errors[-3:])
+            message = (
+                f"Package update exit code {code}."
+                + (f" pip: {tail}" if tail else "")
+            )
         _append_log(base_dir, message, "INFO" if code == 0 else "ERROR")
         _finish_state(base_dir, slot_text, status, message)
         return int(code)

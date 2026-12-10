@@ -1475,10 +1475,9 @@ class WatchManager(QObject):
         if callable(chosen_fn):
             try:
                 if not chosen_fn():
-                    log.debug(
-                        "SCAN_WATCH: ingen exportmapp vald — "
-                        "dubbletten %s lämnas orörd", path,
-                    )
+                    # (beskod 74) ingen rad per fil: skanningsrundan
+                    # räknar utfallen (dup_gate_blocked) och säger
+                    # antalet i sammanfattningen — en gång.
                     return ""
             except Exception:
                 pass
@@ -2494,6 +2493,7 @@ class WatchManager(QObject):
         reason_signature = tuple(sorted(
             (str(k), int(v)) for k, v in self._waiting_reasons.items()
         ))
+        dup_blocked = self._scan_stats.get("dup_gate_blocked", 0)
         summary = (
             self._scan_stats["imported"],
             self._scan_stats["duplicate"],
@@ -2504,6 +2504,7 @@ class WatchManager(QObject):
             self._scan_stats.get("errors", 0),
             reason_signature,
             bool(self.auto_create),
+            dup_blocked,
         )
         if summary != self._last_logged_scan_summary:
             self._last_logged_scan_summary = summary
@@ -2513,12 +2514,21 @@ class WatchManager(QObject):
                     f"{_park_reason_sv(k)} ×{n}"
                     for k, n in sorted(self._waiting_reasons.items())
                 ) + ")"
+            gate_txt = ""
+            if dup_blocked:
+                # (beskod 74) EN rad per skanning i stället för EN
+                # per fil — samma dubbletter skrev ut "ingen
+                # exportmapp vald" om och om igen varje runda.
+                gate_txt = (
+                    f"; {dup_blocked} dubblett(er) lämnas orörd(a) "
+                    "tills en exportmapp väljs (beskod 58)"
+                )
             log.info(
                 "SCAN_WATCH skanning: %d nya registrerade, %d "
                 "dubblett(er) (fanns redan i registret), %d "
                 "parkerade, %d redan bearbetade sedan tidigare, "
                 "%d väntar i parkering, %d filer väntar på skrivslut, "
-                "%d läsfel%s",
+                "%d läsfel%s%s",
                 self._scan_stats["imported"],
                 self._scan_stats["duplicate"],
                 self._scan_stats["parked"],
@@ -2527,6 +2537,7 @@ class WatchManager(QObject):
                 self._scan_stats.get("settling", 0),
                 self._scan_stats.get("errors", 0),
                 reason_txt,
+                gate_txt,
             )
             if (
                 self._waiting_reasons.get("review")
@@ -3115,14 +3126,33 @@ class WatchManager(QObject):
                 # läses igen (ingen kapsling varje skannings-
                 # runda — root-orsaken till dubbletter/dubbletter/…).
                 # (beskod 59) dubbletten routas per leverantör —
-                # supplier finns i processed-posten för digesten
-                _prev = self._config["processed"].get(digest)
-                _sup = str(
-                    (_prev or {}).get("supplier", "") or ""
-                ) if isinstance(_prev, dict) else ""
-                dest = self._archive_duplicate_copy(
-                    path, supplier=_sup
-                )
+                # supplier finns i processed-posten för digesten.
+                # (beskod 74) SPÄRREN först: utan vald exportmapp är
+                # utfallet känt i förväg ("lämnas orörd") — då räknas
+                # filen utan routingförsök och utan en rad PER FIL
+                # (samma 10 dubbletter loggades om och om igen varje
+                # skanningsrunda); sammanfattningen säger antalet.
+                _gate_fn = getattr(self._app, "export_dir_chosen", None)
+                if callable(_gate_fn):
+                    try:
+                        _gate_open = bool(_gate_fn())
+                    except Exception:
+                        _gate_open = True
+                else:
+                    _gate_open = True
+                if _gate_open:
+                    _prev = self._config["processed"].get(digest)
+                    _sup = str(
+                        (_prev or {}).get("supplier", "") or ""
+                    ) if isinstance(_prev, dict) else ""
+                    dest = self._archive_duplicate_copy(
+                        path, supplier=_sup
+                    )
+                else:
+                    dest = ""
+                    self._scan_stats["dup_gate_blocked"] = (
+                        self._scan_stats.get("dup_gate_blocked", 0) + 1
+                    )
                 if dest and _norm_path_key(dest) != _norm_path_key(
                     str(path)
                 ):
