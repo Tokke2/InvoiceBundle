@@ -1180,6 +1180,42 @@ class WatchManager(QObject):
             self._save()
             self.changed.emit()
 
+    def mark_registered(
+        self, file_hash_value: str, path: str = "",
+        invoice_number: str = "",
+    ) -> None:
+        """(beskod 78) Markera innehåll som IMPORTERAT utan att
+        bevakningen läst filen själv.
+
+        Används när Import-vyn registrerar en fil som bevakningen
+        parkerat eller visat: originalet ligger kvar på sin plats
+        (beskod 45) och skulle annars tolkas om vid varje omprov av
+        parkerade filer — och parkeras/frågas igen om och om igen
+        trots att fakturan redan finns i registret. Registret är
+        innehållsnycklat (sha256), så samma innehåll importeras
+        aldrig två gånger oavsett vart originalet senare flyttas.
+        """
+        digest = str(file_hash_value or "").strip()
+        if not digest:
+            return
+        processed = self._config.setdefault("processed", {})
+        if not isinstance(processed, dict):
+            return
+        info = processed.get(digest)
+        if not isinstance(info, dict):
+            info = {}
+        source = str(path or "")
+        info.setdefault("hash", digest)
+        info.setdefault("path", source)
+        info.setdefault("file", Path(source).name if source else "")
+        info["result"] = "imported"
+        info.setdefault("invoice_number", str(invoice_number or ""))
+        processed[digest] = info
+        if source:
+            self._processed_path_keys.add(_norm_path_key(source))
+        self._save()
+        self.changed.emit()
+
     def root_for_path(self, raw_path: str | Path) -> str:
         """(beskod 44) Längsta bevakad rot som innehåller sökvägen.
 

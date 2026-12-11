@@ -5582,6 +5582,23 @@ class ScanImportView(QWidget):
         matched_template: dict | None = None
         accepted_fields: list[str] = []
         derived_template = False
+        # (beskod 78) Rekoncilieringsankare: när användaren bekräftat
+        # fakturanummer/belopp ska äldre varianter som PROVBARNT läser
+        # fel på just den här fakturan rensas (samma mekanik som
+        # redigeringsflödet använder) — annars står kvar två varianter
+        # som båda läser "komplett men olika" och filen fastnar för
+        # evigt som region_ambiguous trots upprepade manuella matcher.
+        reconcile_key = ""
+        reconcile_sig = ""
+
+        def _template_key() -> str:
+            names = si.supplier_template_candidate_names(
+                templates, supplier, suppliers
+            )
+            if len(names) == 1:
+                return names[0]
+            names = si.template_candidate_names(templates, supplier)
+            return names[0] if len(names) == 1 else ""
 
         if existing:
             if text:
@@ -5610,15 +5627,21 @@ class ScanImportView(QWidget):
                         accepted_fields = si.confirmed_template_fields(
                             variant, found, row
                         )
+                        reconcile_sig = (
+                            si.template_confirmation_signature(variant)
+                        )
+                        reconcile_key = _template_key()
                         variants = si.template_variants(existing)
                         if len(variants) > 1:
                             matched_sig = si.template_confirmation_signature(variant)
                             last_sig = si.template_confirmation_signature(variants[-1])
                             if matched_sig and matched_sig != last_sig:
-                                si.store_supplier_template(
+                                _stk, _ste, _sta = si.store_supplier_template(
                                     templates, supplier, variant,
                                     max_templates=si.MAX_TEMPLATES_PER_SUPPLIER,
                                 )
+                                if _stk:
+                                    reconcile_key = _stk
                                 si.save_templates(
                                     self._templates_file(), templates
                                 )
@@ -5673,6 +5696,10 @@ class ScanImportView(QWidget):
                             (candidate.get("fields") or {}).keys()
                         )
                         derived_template = True
+                        reconcile_key = tkey
+                        reconcile_sig = (
+                            si.template_confirmation_signature(candidate)
+                        )
                         row["template"] = template_name
                         row["template_match"] = {
                             "status": "matched",
@@ -5701,6 +5728,31 @@ class ScanImportView(QWidget):
                 accepted_fields = []
             variants = si.template_variants(existing)
             matched_template = variants[-1] if variants else existing
+            reconcile_key = _template_key()
+            reconcile_sig = si.template_confirmation_signature(
+                matched_template
+            )
+
+        if reconcile_key and reconcile_sig and inv_nr:
+            # (beskod 78) Användarens bekräftade värden är sanningen:
+            # rensa varianter som bevisligen läser fel fakturanummer/
+            # belopp på den bekräftade fakturan (de är källan till
+            # återkommande region_ambiguous). Genuina varianter för
+            # andra layouter läser inte komplett fel här och berörs
+            # inte; avbekräftelserna synkas i inlärningsminnet.
+            try:
+                replaced, _unconfirmed, _n = (
+                    si._reconcile_contradicting_variants(
+                        templates, learning, reconcile_key,
+                        text=text, path=path,
+                        want_nr=inv_nr, want_total=abs(want_total),
+                        keep_sig=reconcile_sig, prune=True,
+                    )
+                )
+                if replaced:
+                    si.save_templates(self._templates_file(), templates)
+            except Exception as exc:
+                log.debug("variantrekonciliation: %s", exc)
 
         return template_name, matched_template, accepted_fields, derived_template
 
@@ -9903,6 +9955,27 @@ class ScanImportView(QWidget):
                 # Registrerad = avgjord: den parkerade posten
                 # (om raden kom från parkeringen) tas bort.
                 self._unpark_row(row)
+                # (beskod 78) Markera även INNEHÅLLET som bearbetat i
+                # bevakningen: originalet ligger kvar på sin plats
+                # (beskod 45) och skulle annars vid varje omprov av
+                # parkerade filer tolkas om — och parkeras/frågas på
+                # nytt trots att fakturan nu finns i registret.
+                _digest = str(
+                    row.get("_parked_hash", "")
+                    or row.get("_hash", "") or ""
+                )
+                _watch = getattr(self, "_watch", None)
+                if _digest and _watch is not None:
+                    try:
+                        _watch.mark_registered(
+                            _digest,
+                            path=str(row.get("_path", "") or ""),
+                            invoice_number=str(
+                                row.get("invoice_number", "") or ""
+                            ),
+                        )
+                    except Exception as exc:
+                        log.debug("mark registered: %s", exc)
                 self._rows.pop(i)
 
         self._refresh_table()
