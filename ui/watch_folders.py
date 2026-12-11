@@ -2455,12 +2455,18 @@ class WatchManager(QObject):
             log.warning("SCAN_WATCH: kunde inte starta tolkning: %s", exc)
             self._scan_pending_token = 0
             self._watchdog.stop()
+            # (beskod 79) Felobjektet byggs INUTI blocket till en
+            # vanlig lokal: except-aliaset (exc) raderas när blocket
+            # slutar, och singleShot-lambdan körs senare — den gamla
+            # koden kastade NameError i stället för att leverera felet
+            # till skanningsloopen (watchdog var redan stoppad →
+            # skanningen hängde).
+            start_err = RuntimeError(
+                f"tolkningen kunde inte startas: {exc}"
+            )
             QTimer.singleShot(
                 0,
-                lambda: self._drive_scan(
-                    None,
-                    RuntimeError(f"tolkningen kunde inte startas: {exc}"),
-                ),
+                lambda: self._drive_scan(None, start_err),
             )
 
     def _on_scan_analysis(self, token: int, result: object) -> None:
