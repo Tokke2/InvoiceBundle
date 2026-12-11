@@ -143,6 +143,12 @@ def _archive_older_entries(
 #: många dagar raderas ur logs/archive/ vid arkivering/start.
 ARCHIVE_RETENTION_DAYS = 7
 
+#: (beskod 77) dagens logg = högst 3 filer TOTALT: den aktiva
+#: app.log + 2 dagssegment i archive/. Tredje (och senare) rotationen
+#: samma dygn SLÅS IHOP i nyaste segmentet i stället för att skapa
+#: fil #4 — kravet «dagens log ska vara tot 3 filer».
+MAX_LOG_FILES_PER_DAY = 3
+
 _ARCHIVE_DATED_NAME_RE = re.compile(
     r"^(?:app|autostart)-(\d{4}-\d{2}-\d{2})(?:-part\d{3})?\.(?:jsonl|log)$"
 )
@@ -252,7 +258,15 @@ def archive_previous_day_logs(
 def archive_active_app_log(
     log_file: Path, archive_dir: Path, day: date | None = None,
 ) -> Path | None:
-    """Move a full current-day app log into a numbered archive segment."""
+    """Move a full current-day app log into a numbered archive segment.
+
+    (beskod 77) Högst 2 segment per dygn skapas — när taket
+    MAX_LOG_FILES_PER_DAY är nått slås innehållet ihop i nyaste
+    segmentet och app.log töms: dagens logg förblir högst 3 filer
+    (app.log + part001 + part002), inget innehåll förloras.
+    """
+    import shutil
+
     source = Path(log_file)
     try:
         if not source.is_file() or source.stat().st_size == 0:
@@ -260,14 +274,17 @@ def archive_active_app_log(
         archive = Path(archive_dir)
         archive.mkdir(parents=True, exist_ok=True)
         log_day = day or date.today()
-        index = 1
-        while True:
-            target = archive / (
-                f"app-{log_day.isoformat()}-part{index:03d}.jsonl"
-            )
-            if not target.exists():
-                break
-            index += 1
+        prefix = f"app-{log_day.isoformat()}-part"
+        parts = sorted(archive.glob(prefix + "*.jsonl"))
+        if len(parts) >= max(1, MAX_LOG_FILES_PER_DAY - 1):
+            # Taket nått: slå ihop i nyaste segmentet (inget innehåll
+            # förloras) i stället för en fil #4.
+            target = parts[-1]
+            with open(target, "ab") as out, open(source, "rb") as fh:
+                shutil.copyfileobj(fh, out)
+            source.write_bytes(b"")
+            return target
+        target = archive / (prefix + f"{len(parts) + 1:03d}.jsonl")
         os.replace(source, target)
         source.touch(exist_ok=True)
         return target

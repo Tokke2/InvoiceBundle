@@ -4015,6 +4015,7 @@ class MainWindow(QMainWindow):
         andraförsök 120 ms senare och eftersyn 400 ms senare."""
         self._startup_hide_guard_active = False
         self._startup_minimized_to_taskbar = False
+        self._tray_front_recovered = False  # (beskod 77) ny chans/-
         _trace("TRAY_SHOW", "Tar fram fönstret", logging.DEBUG,
                **self._window_diag())
         if self.isMinimized():
@@ -4125,9 +4126,44 @@ class MainWindow(QMainWindow):
                    " — INTE synligt (gömning/återställning snappade?)"),
                 logging.WARNING, **d,
             )
+            # (beskod 77) misslyckad visning ska ALDRIG vara
+            # slutläget: ett utskeppat återhämtningsförsök visar
+            # fönstret rakt av + släpper Windows förgrundslås, sedan
+            # en sista eftersyn. EN gång per klick — ingen kedja.
+            if not bool(getattr(self, "_tray_front_recovered", False)):
+                self._tray_front_recovered = True
+                QTimer.singleShot(600, self._tray_front_recover)
         except Exception as exc:
             _trace("TRAY_SHOW_VERIFY",
                    "eftersyn kastade fel", logging.DEBUG, err=str(exc))
+
+    def _tray_front_recover(self) -> None:
+        """(beskod 77) Sista utvägen när tray-klick inte fick fram
+        fönstret: visa rakt av (showNormal/showMaximized), lyft fram
+        och släpp Windows förgrundslås — därefter en sista eftersyn
+        som rapporterar slutläget i loggen."""
+        try:
+            if self.isMinimized():
+                if self.isMaximized():
+                    self.showMaximized()
+                else:
+                    self.showNormal()
+            else:
+                self.show()
+            self.raise_()
+            self.activateWindow()
+            self._force_windows_foreground()
+            _trace(
+                "TRAY_SHOW_RECOVER",
+                "Återhämtning: fönstret visat rakt av",
+                logging.DEBUG, **self._window_diag(),
+            )
+            QTimer.singleShot(500, self._tray_front_verify)
+        except Exception as exc:
+            _trace(
+                "TRAY_SHOW_RECOVER",
+                "återhämtning kastade fel", logging.DEBUG, err=str(exc),
+            )
 
     def _minimize_to_tray_enabled(self) -> bool:
         """Ska minimering gömma fönstret till systemfältet?

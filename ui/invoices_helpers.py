@@ -3682,6 +3682,13 @@ class InvoiceDialog(QDialog):
         Ingen momsberäkning — belopp sparas exakt som användaren anger.
         """
         total, amount_original, rate = self._amount_and_rate()
+        # (beskod 77) sign och cur används i dicten nedan men fanns
+        # bara som lokala variabler inne i _amount_and_rate —
+        # NameError ("name 'sign' is not defined",
+        # FB-A2C2B884A4) KRASCHADE varje manuell registrering sedan
+        # beskod 70. Nu hämtas de här som fältvärden.
+        sign = self.f_sign.currentData()
+        cur = self._currency()
 
         pd = self.f_payment_date.date()
         payment_date = (

@@ -950,6 +950,9 @@ class WatchManager(QObject):
             "waiting": 0, "settling": 0, "changed": 0, "errors": 0,
         }
         self._reported_file_errors: dict[str, tuple] = {}
+        # (beskod 77) sökvägsnycklar som skanningsomgången besökte —
+        # underlag för cache-pruning (bättre minneshantering).
+        self._scan_seen_keys: set[str] = set()
         self._control_diffs: list[dict] = []
         self._waiting_reasons: dict[str, int] = {}
         self._last_logged_scan_summary: tuple | None = None
@@ -2499,6 +2502,41 @@ class WatchManager(QObject):
             else:
                 self.start_scan(force=again_force)
 
+    def _prune_caches_for_missing_files(self) -> int:
+        """(beskod 77) Bättre minneshantering: per-sökvägs-cacher
+        (skrivsluts-prov, stabila signaturer, hash-cache) som gäller
+        filer som INTE längre finns rensas efter skanningsomgången.
+        Flyttade/raderade original (t.ex. årsarkiverade) lämnar
+        annars poster som lever kvar tills appen startas om.
+        Existenskollen skyddar filer som lever i andra mappar
+        (de skannas i samma omgång men kan sakna seen-nyckel).
+        Returnerar antal rensade nycklar."""
+        seen = getattr(self, "_scan_seen_keys", None)
+        if not seen:
+            return 0
+        caches = (
+            self._stability_samples,
+            self._stable_signatures,
+            self._hash_cache,
+        )
+        keys: set[str] = set()
+        for cache in caches:
+            keys.update(cache.keys())
+        pruned = 0
+        for key in keys:
+            if key in seen:
+                continue
+            try:
+                if Path(str(key)).exists():
+                    continue
+            except OSError:
+                pass
+            for cache in caches:
+                cache.pop(key, None)
+            pruned += 1
+        self._scan_seen_keys.clear()
+        return pruned
+
     def _complete_scan(self, announce: bool = True) -> None:
         """Loggar sammanfattningen och meddelar vyn att skanningen är klar."""
         # Sammanfattningen loggas bara när själva utfallet ändras.
@@ -2592,6 +2630,16 @@ class WatchManager(QObject):
         self._last_scan_at = datetime.now().astimezone().strftime(
             "%Y-%m-%d %H:%M:%S"
         )
+        try:
+            # (beskod 77) cacher för försvunna filer rensas — minnet
+            # växer inte oändligt med flyttade/raderade original.
+            if self._prune_caches_for_missing_files():
+                log.debug(
+                    "SCAN_WATCH: rensade cachar för filer som "
+                    "flyttats/raderats (minneshantering)"
+                )
+        except Exception:
+            pass
         try:
             # En nyskapad undermapp får en QFileSystemWatcher när
             # efterföljande rekursiv skanning har upptäckt den. Pollningen
@@ -3031,7 +3079,13 @@ class WatchManager(QObject):
         file_iter = files if files is not None else iter_invoice_files(folder)
         for path in file_iter:
             seen += 1
-            if seen % 20 == 0 or time.monotonic() - last_pause > 0.02:
+            # (beskod 77) seen-nycklar → cache-pruning i _complete_scan
+            self._scan_seen_keys.add(_norm_path_key(str(path)))
+            # (beskod 77) mindre bitar (5 filer / 0.01 s i stället för
+            # 20 / 0.02): tunga omgångar (1300+ filer på nätverksdisk)
+            # returnerar till händelseslingan oftare — tray-klick och
+            # fönsteråtgärder svarar omgående mitt i skanningen.
+            if seen % 5 == 0 or time.monotonic() - last_pause > 0.01:
                 last_pause = time.monotonic()
                 yield {"kind": "pause"}
             try:
