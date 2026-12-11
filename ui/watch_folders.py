@@ -3059,19 +3059,15 @@ class WatchManager(QObject):
         # omhashning. Det här är vad som gör pollningen billig även
         # med tusentals redan inlästa original.
         digest = self._cached_digest(path, signature)
-        # Redan registrerade original behöver ingen väntan på
-        # skrivslut — de ska bara hashas (ur cachen när de är
-        # oförändrade) och räknas som redan bearbetade.
-        if not self._file_is_stable(
-            path,
-            signature,
-            known=(
-                digest is not None
-                or path_key in self._processed_path_keys
-            ),
-        ):
-            return
         if digest is None:
+            # (beskod 76) hash FÖRE stabilitetsväntan: hashning är
+            # read-only och ger digest-grenarna (redan bearbetat /
+            # parkerat — ingen tolkning) korrekt underlag redan i
+            # FÖRSTA rundan efter start. Förut klassades 1300+
+            # parkerade filer som "väntar på skrivslut" en gång per
+            # appstart (hash-cachen är tom efter start, stabilitets-
+            # provet gav settling för alla). Tolkning kräver fortfarande
+            # skrivslut — stabilitetsgrinden sitter före parse nedan.
             try:
                 digest = file_hash(path)
                 after = path.stat()
@@ -3237,6 +3233,12 @@ class WatchManager(QObject):
         ):
             self._scan_deferred_files += 1
             self._scan_stats["deferred"] = self._scan_deferred_files
+            return
+        # (beskod 76) tolkning kräver fortfarande skrivslut —
+        # hash-first gav bara digest-grenarna (redan bearbetat /
+        # parkerat) underlag utan väntan. Ny fil eller omprovad
+        # parkerad fil: 2 s tystnad före parse, som förut.
+        if not self._file_is_stable(path, signature, known=False):
             return
         self._scan_analyzed_new += 1
         try:

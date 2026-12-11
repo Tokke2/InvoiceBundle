@@ -134,7 +134,18 @@ class StatusBackupManager:
         all_fn = getattr(arch, "all", None) if arch else None
         if callable(all_fn):
             try:
-                for recs in (all_fn() or {}).values():
+                raw = all_fn() or {}
+                if isinstance(raw, dict):
+                    # äldre form: slug → poster
+                    groups = list(raw.values())
+                else:
+                    # (beskod 76) SupplierArchiveStore.all() returnerar
+                    # en PLATT lista av poster — förut kraschade
+                    # .values() på listan ("'list' object has no
+                    # attribute 'values'") och ARKIVPOSTERNA backades
+                    # aldrig upp (varning vid varje start).
+                    groups = [list(raw)]
+                for recs in groups:
                     for rec in recs or []:
                         _take(rec)
             except Exception as exc:
