@@ -108,50 +108,69 @@ def _bare_mark_view(view_mod):
     view = object.__new__(sview.ScanImportView)
     view._tbl = _TableStub()
     view._update_preview_panel = lambda **k: None
+    view._supplier_exists = lambda name: str(name or "").strip() == "A AB"
     statuses: list[str] = []
     view._lbl_status = type("L", (), {"setText": staticmethod(
         lambda s: statuses.append(s))})()
     return view, statuses
 
 
-def _row(uncertain=False, err=False) -> dict:
-    row: dict = {"file": "x.pdf"}
+def _row(uncertain=False, err=False, missing=False,
+         supplier="A AB") -> dict:
+    row: dict = {"file": "x.pdf", "supplier": supplier}
     if uncertain:
         row["match_uncertain"] = True
     if err:
         row["_scan_error"] = "OCR-fel"
+    if missing:
+        row["missing"] = ["invoice_number"]
     return row
 
 
-def test_mark_uncertain_selects_only_uncertain_rows(view_mod):
-    """Osäkra rader markeras; kompletta rader och FELRADER inte."""
+def test_mark_safe_selects_only_safe_rows(view_mod):
+    """(beskod 83) Säkra rader markeras; osäkra, felrader, rader med
+    saknade uppgifter och okänd leverantör kryssas INTE — osäkra ska
+    kontrolleras manuellt."""
     view, statuses = _bare_mark_view(view_mod)
     view._rows = [
-        _row(uncertain=True), _row(), _row(uncertain=True, err=True),
-        _row(uncertain=True),
+        _row(),                                   # 0 säker
+        _row(uncertain=True),                     # 1 osäker → ut
+        _row(err=True),                           # 2 felrad → ut
+        _row(missing=True),                       # 3 ofullständig → ut
+        _row(supplier="Okänd AB"),                # 4 okänd leverantör → ut
+        _row(),                                   # 5 säker
+        _row(uncertain=True, err=True),           # 6 osäker + fel → ut
     ]
-    view._mark_uncertain_rows()
+    view._mark_safe_rows()
     assert view._tbl.cleared == 1
-    assert view._tbl.selected == [0, 3]
-    assert statuses and "2" in statuses[0]
+    assert view._tbl.selected == [0, 5]
+    assert statuses and "2" in statuses[0] and "2 osäkra" in statuses[0]
 
 
-def test_mark_uncertain_none_gives_clear_message(view_mod):
+def test_mark_safe_none_gives_clear_message(view_mod):
     view, statuses = _bare_mark_view(view_mod)
-    view._rows = [_row(), _row()]
-    view._mark_uncertain_rows()
+    view._rows = [_row(uncertain=True), _row(uncertain=True)]
+    view._mark_safe_rows()
     assert view._tbl.selected == []
-    assert statuses and "matchat" in statuses[0]
+    assert statuses and "manuell kontroll" in statuses[0]
 
 
-def test_mark_uncertain_button_wired(view_mod):
-    """Text-lås: knappen finns i verktygsraden med ikon + klick."""
+def test_mark_safe_empty_table(view_mod):
+    view, statuses = _bare_mark_view(view_mod)
+    view._rows = []
+    view._mark_safe_rows()
+    assert view._tbl.selected == []
+    assert statuses
+
+
+def test_mark_safe_button_wired(view_mod):
+    """Text-lås: knappen finns i verktygsraden bredvid Skapa."""
     sview, _iv = view_mod
     src = Path(sview.__file__).read_text(encoding="utf-8")
-    assert "scan.mark_uncertain_btn" in src
-    assert 'btn_uncertain.clicked.connect(self._mark_uncertain_rows)' in src
+    assert "scan.mark_safe_btn" in src
+    assert "btn_safe.clicked.connect(self._mark_safe_rows)" in src
     assert src.index("row3.addWidget(btn_create)") < src.index(
-        "row3.addWidget(btn_uncertain)"
+        "row3.addWidget(btn_safe)"
     ) < src.index("row3.addWidget(self._btn_mark_ready_move)")
 
 
@@ -283,9 +302,10 @@ def test_duplicate_question_uses_details_key(view_mod):
 
 def test_beskod82_i18n_keys_exist():
     from ui.i18n import tr
-    assert tr("scan.mark_uncertain_btn") == "☑  Kryssa osäkra"
-    assert tr("scan.mark_uncertain_status", n=3).startswith("☑")
-    assert tr("scan.mark_uncertain_none").endswith("matchat.")
+    assert tr("scan.mark_safe_btn") == "☑  Kryssa klara"
+    status = tr("scan.mark_safe_status", n=3, m=2)
+    assert status.startswith("☑") and "manuell kontroll" in status
+    assert "manuell kontroll" in tr("scan.mark_safe_none", m=1)
     assert "SAMTLIGA" in tr("scan.bulk_assign_body", n=2)
     details = tr(
         "invoices.duplicate_confirm_body_details",

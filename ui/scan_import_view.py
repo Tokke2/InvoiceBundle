@@ -2476,15 +2476,16 @@ class ScanImportView(QWidget):
         bind_icon(self._btn_templates, "settings", size=14)
         self._btn_templates.clicked.connect(self._open_templates_manager)
         row3.addWidget(btn_create)
-        # (beskod 82) «Kryssa osäkra»: ett klick markerar ALLA osäkra
-        # rader i tabellen — därefter är flödet Skapa → EN leverantörs-
-        # fråga (beskod 81). Hela veckans stapel behandlas på tre klick.
-        btn_uncertain = QPushButton(tr("scan.mark_uncertain_btn"))
-        self._btn_mark_uncertain = btn_uncertain
-        btn_uncertain.setToolTip(tr("scan.mark_uncertain_tip"))
-        bind_icon(btn_uncertain, "eye", size=14)
-        btn_uncertain.clicked.connect(self._mark_uncertain_rows)
-        row3.addWidget(btn_uncertain)
+        # (beskod 82/83) «Kryssa klara»: ett klick markerar alla SÄKRA
+        # rader (kompletta, matchade) — Skapa registrerar dem rakt av
+        # i Fakturor. OSÄKRA rader kryssas MEDVETET inte: de ska
+        # kontrolleras manuellt (matchningsdialogen) först.
+        btn_safe = QPushButton(tr("scan.mark_safe_btn"))
+        self._btn_mark_safe = btn_safe
+        btn_safe.setToolTip(tr("scan.mark_safe_tip"))
+        bind_icon(btn_safe, "check", size=14)
+        btn_safe.clicked.connect(self._mark_safe_rows)
+        row3.addWidget(btn_safe)
         row3.addWidget(self._btn_mark_ready_move)
         row3.addWidget(btn_open_dlg)
         row3.addWidget(btn_print)
@@ -2570,37 +2571,48 @@ class ScanImportView(QWidget):
             return
         self._update_preview_panel(reset_page=True)
 
-    def _mark_uncertain_rows(self) -> None:
-        """(beskod 82) Ett klick: markera SAMTLIGA osäkra rader.
+    def _mark_safe_rows(self) -> None:
+        """(beskod 83) Ett klick: markera SAMTLIGA säkra rader.
 
-        Väljer ut alla rader med osäker leverantörs-/mallmatchning
-        (match_uncertain) i tabellen — därefter är det bara klicka
-        Skapa, så hanteras gruppen med EN leverantörsfråga (beskod
-        81). Rensar först tidigare markering så urvalet blir
-        exakt «alla osäkra just nu». Skrivskyddade felrader hoppar
-        över: de kan inte matchas, bara läsas om/bort.
+        Användarens reglering av beskod 82: knappen kryssar de rader
+        som är KLARA att flyttas till Fakturor-fliken — kompletta,
+        matchade, utan osäkerhet. OSÄKRA rader (match_uncertain) och
+        felrader kryssas MEDVETET inte: de ska kontrolleras manuellt
+        (matchningsdialogen/högerklicket) innan de registreras. Kan
+        inte registreras (obligatoriska uppgifter saknas) hoppar också
+        över — Skapa skulle bara avslå dem.
         """
         tbl = getattr(self, "_tbl", None)
         if tbl is None:
             return
-        uncertain = [
+        safe = [
             i for i, row in enumerate(self._rows)
-            if row.get("match_uncertain") and not row.get("_scan_error")
+            if not row.get("match_uncertain")
+            and not row.get("_scan_error")
+            and not row.get("missing")
+            and self._supplier_exists(row.get("supplier", ""))
         ]
         tbl.clearSelection()
-        for i in uncertain:
+        for i in safe:
             tbl.selectRow(i)
         self._update_preview_panel(reset_page=True)
-        if uncertain:
+        uncertain_left = sum(
+            1 for row in self._rows if row.get("match_uncertain")
+        )
+        if safe:
             self._lbl_status.setText(tr(
-                "scan.mark_uncertain_status", n=len(uncertain)
+                "scan.mark_safe_status", n=len(safe),
+                m=uncertain_left,
             ))
             log.info(
-                "SCAN_IMPORT: kryssa osäkra — %d rader markerade",
-                len(uncertain),
+                "SCAN_IMPORT: kryssa klara — %d säkra rader markerade "
+                "(%d osäkra lämnas för manuell kontroll)",
+                len(safe), uncertain_left,
             )
         else:
-            self._lbl_status.setText(tr("scan.mark_uncertain_none"))
+            self._lbl_status.setText(tr(
+                "scan.mark_safe_none", m=uncertain_left,
+            ))
 
     def resizeEvent(self, event) -> None:  # noqa: N802
         super().resizeEvent(event)
