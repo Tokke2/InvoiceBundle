@@ -381,6 +381,21 @@ def test_settings_panel_wires_rate_edits_and_save():
     assert "self._edit_rate_eur.text()" in m
 
 
+def test_currency_row_sits_directly_under_amount_row(mods):
+    """Valutavalet ligger direkt UNDER beloppsfältet i vänster-
+    kolonnen (inte i högerkolonnen) — inför kursraden."""
+    ih, _iv = mods
+    src = Path(ih.__file__).read_text(encoding="utf-8")
+    # User requirement: valutavalet under fältet för belopp.
+    assert src.index('pf.addRow(tr("invdialog.amount"), amount_widget)') < (
+        src.index('pf.addRow(tr("invdialog.currency"), self.f_currency)')
+    ) < src.index('pf.addRow(tr("invdialog.rate"), rate_widget)')
+    # Inte i högerkolonnen längre.
+    sf_part = src[src.index("def _build_dialog_ui"):]
+    sf_add = sf_part.index('sf.addRow(tr("invdialog.payment_date")')
+    assert 'sf.addRow(tr("invdialog.currency")' not in sf_part[sf_add:]
+
+
 def test_rates_i18n_keys_exist_sv_and_en():
     import ui.i18n as i18n  # Qt-fri
 

@@ -3260,6 +3260,21 @@ class InvoiceDialog(QDialog):
         amount_layout.addWidget(kr_label)
         pf.addRow(tr("invdialog.amount"), amount_widget)
 
+        # Valutaval — (beskod 85) direkt UNDER beloppsfältet: rullen
+        # är sluten (SEK standard + USD/EUR, inget annat). Väljer man
+        # en främmande valuta dyker kursraden + SEK-förhandsgranskningen
+        # upp direkt under.
+        self.f_currency = QComboBox()
+        self.f_currency.setMinimumHeight(34)
+        self.f_currency.setFont(make_font(12))
+        self.f_currency.addItems(CURRENCIES)
+        self.f_currency.setCurrentText(self._default_currency)
+        # (beskod 70) valutaväxling: kursrad + live-SEK-belopp
+        self.f_currency.currentIndexChanged.connect(
+            self._on_currency_changed
+        )
+        pf.addRow(tr("invdialog.currency"), self.f_currency)
+
         # (beskod 70) Kursrad + SEK-förhandsgranskning — syns ENDAST
         # när valutan inte är SEK. Kurs = hur många SEK per valutaenhet
         # (t.ex. 11,5 för USD). SEK-beloppet = beloppet × kursen och är
@@ -3322,15 +3337,8 @@ class InvoiceDialog(QDialog):
         self.f_payment_date.setDate(EMPTY_DATE)
         self.f_payment_date.setSpecialValueText(tr("invdialog.no_date"))
 
-        self.f_currency = QComboBox()
-        self.f_currency.setMinimumHeight(34)
-        self.f_currency.setFont(make_font(12))
-        self.f_currency.addItems(CURRENCIES)
-        self.f_currency.setCurrentText(self._default_currency)
-        # (beskod 70) valutaväxling: kursrad + live-SEK-belopp
-        self.f_currency.currentIndexChanged.connect(
-            self._on_currency_changed
-        )
+        # (beskod 85) Valutavalet sitter numera direkt under belopps-
+        # fältet i vänsterkolonnen — kopplingarna sker där.
         self.f_total.textChanged.connect(self._update_sek_preview)
         self.f_rate.textChanged.connect(self._update_sek_preview)
 
@@ -3354,7 +3362,8 @@ class InvoiceDialog(QDialog):
         sf.addRow(tr("invdialog.due_date"), self.f_due_date)
         sf.addRow(tr("invdialog.payment_date"), self.f_payment_date)
         sf.addRow(h_line())
-        sf.addRow(tr("invdialog.currency"), self.f_currency)
+        # (beskod 85) Valutavalet sitter i vänsterkolonnen direkt under
+        # beloppsfältet — ingen rad här i högerkolonnen.
         sf.addRow(tr("invdialog.status"), self.f_status)
         sf.addRow(h_line())
         sf.addRow(tr("invdialog.note"), self.f_note)
