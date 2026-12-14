@@ -2951,8 +2951,13 @@ class InvoicesView(QWidget):
         # Dubblettskydd: samma fakturanummer + leverantör — frågan
         # visar (beskod 82) VILKEN post som krockar: leverantör ·
         # belopp · datum · status, så verkliga dubletter syns direkt.
-        dup_hits = self._duplicate_hits_for(
-            data["invoice_number"], data["supplier"]
+        # (beskod 84) tomt nummer (leverantör utan krav) kollas inte.
+        dup_hits = (
+            self._duplicate_hits_for(
+                data["invoice_number"], data["supplier"]
+            )
+            if str(data.get("invoice_number", "")).strip()
+            else []
         )
         if dup_hits:
             details = self._format_duplicate_hits(dup_hits)

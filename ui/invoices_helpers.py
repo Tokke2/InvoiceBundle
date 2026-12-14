@@ -1417,6 +1417,12 @@ CURRENCIES: list[str] = [
     "SEK", "EUR", "USD", "NOK", "DKK", "GBP", "CHF",
 ]
 
+# (beskod 84) Sista posten i valutarullen: öppnar en fritextfråga där
+# ANGEN valutakod (3 bokstäver, t.ex. JPY/CZK/PLN) läggs in i rullen
+# och väljs. Kurs krävs precis som för de inbyggda valutorna; SEK är
+# fortfarande standard och förblir första alternativet.
+OTHER_CURRENCY_LABEL = "… annan valuta (ange kod)"
+
 # (beskod 70) Standardkurs för nya registreringar i främmande valuta:
 # hur många SEK per enhet. USD enligt användarens exempel (11,5);
 # övriga valutor måste användaren fylla i själv (fältet börjar tomt).
@@ -2866,6 +2872,8 @@ class InvoiceDialog(QDialog):
         self._refresh_supplier_info()
         self._on_sign_changed(self.f_sign.currentIndex())
         self._apply_supplier_ocr_rule()
+        # (beskod 84) etiketten ✱/utan ✱ enligt leverantörens flagga
+        self._update_invoice_number_required()
 
     # ══════════════════════════════════════════════════════════════════
     #  SMART IFYLLNING
@@ -2923,9 +2931,38 @@ class InvoiceDialog(QDialog):
         """Refresh supplier details and defaults when the dialog's selector changes."""
         self._refresh_supplier_info()
         self._refresh_dup_warning()
+        self._update_invoice_number_required()
         if not self._is_edit:
             self._apply_smart_defaults()
         self._apply_supplier_ocr_rule()
+
+    def _update_invoice_number_required(self) -> None:
+        """(beskod 84) Leverantörer med «fakturanummer krävs inte» får
+        en etikett utan ✱ + en förklarande ledtext; övriga kräver
+        numret som vanligt. Komboboxens flagga slås upp tolerant."""
+        lbl = getattr(self, "_lbl_inv_nr", None)
+        if lbl is None:
+            return
+        sup = self._supplier_rec if isinstance(
+            getattr(self, "_supplier_rec", None), dict
+        ) else self._lookup_supplier(self._get_supplier())
+        optional = bool((sup or {}).get("invoice_number_optional"))
+        lbl.setText(
+            tr("invdialog.invoice_number_optional")
+            if optional
+            else tr("invdialog.invoice_number")
+        )
+        self.f_inv_nr.setToolTip(
+            tr("invdialog.number_optional_tip") if optional else ""
+        )
+
+    def _supplier_allows_missing_number(self) -> bool:
+        """(beskod 84) Sant när den valda leverantören flaggats
+        «fakturanummer krävs inte» (leverantörsregistret)."""
+        sup = self._supplier_rec if isinstance(
+            getattr(self, "_supplier_rec", None), dict
+        ) else self._lookup_supplier(self._get_supplier())
+        return bool((sup or {}).get("invoice_number_optional"))
 
     # ── OCR = fakturanummer ──────────────────────────────────────────
     #
@@ -3139,11 +3176,13 @@ class InvoiceDialog(QDialog):
             Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter
         )
 
-        # Fakturanummer
+        # Fakturanummer (beskod 84: etiketten växlar ✱/ingen ✱ efter
+        # leverantörens «fakturanummer krävs inte»-flagga)
+        self._lbl_inv_nr = QLabel(tr("invdialog.invoice_number"))
         self.f_inv_nr = make_line_edit("ex. 2025-001 / INV-001")
         self.f_inv_nr.setFont(make_tabular_font(14, True))
         self.f_inv_nr.setMinimumHeight(44)
-        pf.addRow(tr("invdialog.invoice_number"), self.f_inv_nr)
+        pf.addRow(self._lbl_inv_nr, self.f_inv_nr)
 
         # Teckenväljare +/−
         self.f_sign = QComboBox()
@@ -3251,6 +3290,9 @@ class InvoiceDialog(QDialog):
         self.f_currency.setFont(make_font(12))
         self.f_currency.addItems(CURRENCIES)
         self.f_currency.setCurrentText(self._default_currency)
+        # (beskod 84) sista posten = fritext-fråga för annan valuta
+        # (SEK är fortfarande standard och ligger först).
+        self.f_currency.addItem(OTHER_CURRENCY_LABEL)
         # (beskod 70) valutaväxling: kursrad + live-SEK-belopp
         self.f_currency.currentIndexChanged.connect(
             self._on_currency_changed
@@ -3457,6 +3499,13 @@ class InvoiceDialog(QDialog):
         )
         if idx >= 0:
             self.f_currency.setCurrentIndex(idx)
+        elif str(d.get("currency", "") or "").strip():
+            # (beskod 84) äldre post med en valuta som inte finns i
+            # standardrullen (vald via «annan valuta») — lägg in den
+            # i rullen och välj den, annars skulle fältet bli tomt.
+            self._ensure_currency_item(
+                str(d.get("currency", "")).strip()
+            )
 
         # (beskod 70) redigering: visa ORIGINALBELOPPET (i valutan) +
         # kursen som användes. Gamla poster utan kurs: 1,0 så värdet
@@ -3482,6 +3531,54 @@ class InvoiceDialog(QDialog):
     def _currency(self) -> str:
         return self.f_currency.currentText()
 
+    def _ensure_currency_item(self, code: str) -> bool:
+        """(beskod 84) Lägg in en valutakod i rullen och välj den.
+
+        Används när «… annan valuta» valts (fritext) och när en äldre
+        post redigeras med en valuta utanför standardrullen. Falskt/
+        ogiltigt (ej 3 bokstäver) → False och rullen orörd.
+        """
+        text = str(code or "").strip().upper()
+        if len(text) != 3 or not text.isalpha():
+            return False
+        if self.f_currency.findText(text) < 0:
+            # Innan «annan»-posten så ordningen hålls ren.
+            other_idx = self.f_currency.findText(OTHER_CURRENCY_LABEL)
+            if other_idx >= 0:
+                self.f_currency.insertItem(other_idx, text)
+            else:
+                self.f_currency.addItem(text)
+        self.f_currency.setCurrentText(text)
+        return True
+
+    def _on_other_currency_selected(self) -> None:
+        """(beskod 84) «… annan valuta» valdes → fråga efter koden.
+
+        3 bokstäver (t.ex. JPY) läggs in i rullen och väljs; kurs
+        krävs som för alla främmande valutor. Avbryt/ogiltig kod →
+        tillbaka till SEK (standarden) utan loop.
+        """
+        from PySide6.QtWidgets import QInputDialog
+        code, ok = QInputDialog.getText(
+            self,
+            tr("invdialog.currency_other_title"),
+            tr("invdialog.currency_other_body"),
+            text="",
+        )
+        if not ok or not self._ensure_currency_item(code):
+            if ok and str(code or "").strip():
+                QMessageBox.warning(
+                    self,
+                    tr("invdialog.validation"),
+                    tr("invdialog.currency_other_invalid"),
+                )
+            self.f_currency.setCurrentText("SEK")
+            self._on_currency_changed()
+            return
+        # Ny kod vald: kör kursradens uppdatering explicit (idempotent —
+        # i Qt triggas den redan av currentIndexChanged-signalet).
+        self._on_currency_changed()
+
     def _rate_for(self, cur: str) -> float | None:
         """Förvald kurs för valutan: senast använd (settings) →
         standard (DEFAULT_EXCHANGE_RATES) → None (måste anges)."""
@@ -3495,8 +3592,13 @@ class InvoiceDialog(QDialog):
 
     def _on_currency_changed(self, *_args) -> None:
         """(beskod 70) SEK → ingen kurs behövs (dölj raden). Främmande
-        valuta → visa kursrad, förifyll senast använda/standardkurs."""
+        valuta → visa kursrad, förifyll senast använda/standardkurs.
+        (beskod 84) «… annan valuta»-posten öppnar fritext-frågan —
+        SEK är fortfarande standarden."""
         cur = self._currency()
+        if cur == OTHER_CURRENCY_LABEL:
+            self._on_other_currency_selected()
+            return
         is_sek = cur == "SEK"
         self._rate_row.setVisible(not is_sek)
         self._lbl_sek_preview.setVisible(not is_sek)
@@ -3553,7 +3655,7 @@ class InvoiceDialog(QDialog):
             return
 
         inv_nr = self.f_inv_nr.text().strip()
-        if not inv_nr:
+        if not inv_nr and not self._supplier_allows_missing_number():
             QMessageBox.warning(
                 self,
                 tr("invdialog.validation"),

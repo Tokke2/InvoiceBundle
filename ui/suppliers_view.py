@@ -422,6 +422,13 @@ class SupplierDialog(QDialog):
         self.f_ocr_rule.setFont(_font(11))
         self.f_ocr_rule.setToolTip(tr("supplierdlg.ocr_rule_tip"))
         form.addRow("", self.f_ocr_rule)
+
+        # (beskod 84) Vissa leverantörer (t.ex. privatpersoner) saknar
+        # fakturanummer — registreringen ska inte kräva ett.
+        self.f_inv_optional = QCheckBox(tr("supplierdlg.inv_optional"))
+        self.f_inv_optional.setFont(_font(11))
+        self.f_inv_optional.setToolTip(tr("supplierdlg.inv_optional_tip"))
+        form.addRow("", self.f_inv_optional)
         form.addRow(_h_line())
 
         # ── Kontakt ────────────────────────────────────────────────────
@@ -491,6 +498,7 @@ class SupplierDialog(QDialog):
                 self.f_address,
                 self.f_favorite,
                 self.f_ocr_rule,
+                self.f_inv_optional,
                 self.f_note,
             ],
             on_last=self._validate_and_accept,
@@ -527,6 +535,9 @@ class SupplierDialog(QDialog):
         self.f_favorite.setChecked(bool(d.get("favorite", False)))
         self.f_ocr_rule.setChecked(
             bool(d.get("ocr_same_as_invoice_number", False))
+        )
+        self.f_inv_optional.setChecked(
+            bool(d.get("invoice_number_optional", False))
         )
         self.f_contact.setText(d.get("contact_person", ""))
         self.f_email.setText(d.get("email", ""))
@@ -565,6 +576,7 @@ class SupplierDialog(QDialog):
             "payment_terms":  self.f_terms.value(),
             "favorite":       self.f_favorite.isChecked(),
             "ocr_same_as_invoice_number": self.f_ocr_rule.isChecked(),
+            "invoice_number_optional": self.f_inv_optional.isChecked(),
             "contact_person": self.f_contact.text().strip(),
             "email":          self.f_email.text().strip(),
             "phone":          self.f_phone.text().strip(),

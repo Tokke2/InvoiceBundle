@@ -246,7 +246,8 @@ def _dialog(ih, currency: str, amount_text: str, rate_text: str = "",
     }
     for m in ("parse_exchange_rate", "compute_sek_amount",
               "format_rate_sv", "format_sek_preview",
-              "fmt_amount", "DEFAULT_EXCHANGE_RATES"):
+              "fmt_amount", "DEFAULT_EXCHANGE_RATES",
+              "OTHER_CURRENCY_LABEL"):
         ns[m] = getattr(ih, m)
     code = "\n\n".join(
         _extract_method(m) for m in (
