@@ -1413,15 +1413,14 @@ COL_KEYS: list[str] = [c[1] for c in COLUMNS]
 COL_WIDTHS: list[int] = [c[2] for c in COLUMNS]
 COL_ALIGN: list[Qt.AlignmentFlag] = [c[3] for c in COLUMNS]
 
+# (beskod 85, användarbeslut) Valutarullen är SLUTEN: SEK är
+# standarden (först), främmande valutor är ENDAST USD och EUR —
+# «inget annat». Standardkursen (USD 11,5 SEK) justeras i
+# Inställningar (apply_default_rates) och sparas i
+# settings["exchange_rates"] som vinner över DEFAULT_EXCHANGE_RATES.
 CURRENCIES: list[str] = [
-    "SEK", "EUR", "USD", "NOK", "DKK", "GBP", "CHF",
+    "SEK", "USD", "EUR",
 ]
-
-# (beskod 84) Sista posten i valutarullen: öppnar en fritextfråga där
-# ANGEN valutakod (3 bokstäver, t.ex. JPY/CZK/PLN) läggs in i rullen
-# och väljs. Kurs krävs precis som för de inbyggda valutorna; SEK är
-# fortfarande standard och förblir första alternativet.
-OTHER_CURRENCY_LABEL = "… annan valuta (ange kod)"
 
 # (beskod 70) Standardkurs för nya registreringar i främmande valuta:
 # hur många SEK per enhet. USD enligt användarens exempel (11,5);
@@ -1431,6 +1430,44 @@ OTHER_CURRENCY_LABEL = "… annan valuta (ange kod)"
 DEFAULT_EXCHANGE_RATES: dict[str, float] = {
     "USD": 11.5,
 }
+
+
+def apply_default_rates(settings: Any, usd_text: Any, eur_text: Any) -> tuple[bool, str]:
+    """(beskod 85) Spara standardkurserna från Inställningar.
+
+    ``settings`` är appens settings-lager (get/set som Qt-fri FAKE i
+    testerna). USD KRÄVS (positivt tal, standard 11,5); EUR är valfri
+    (tomt fält = ingen spars kurs, fakturan frågar i stället — efter
+    första användningen minns kursminnet den). returnerar (ok, felkod)
+    där felkod är "" vid framgång, annars "usd"/"eur"/"save".
+    """
+    existing: dict[str, float] = {}
+    try:
+        raw = settings.get("exchange_rates", {}) or {}
+        if isinstance(raw, dict):
+            existing = {
+                str(k): float(v) for k, v in raw.items()
+                if isinstance(v, (int, float))
+            }
+    except Exception:
+        existing = {}
+    usd = parse_exchange_rate(str(usd_text or ""))
+    if usd is None or usd <= 0:
+        return False, "usd"
+    existing["USD"] = round(usd, 6)
+    eur_raw = str(eur_text or "").strip()
+    if eur_raw:
+        eur = parse_exchange_rate(eur_raw)
+        if eur is None or eur <= 0:
+            return False, "eur"
+        existing["EUR"] = round(eur, 6)
+    else:
+        existing.pop("EUR", None)
+    try:
+        settings.set("exchange_rates", existing)
+    except Exception:
+        return False, "save"
+    return True, ""
 
 
 def parse_exchange_rate(text: str) -> float | None:
@@ -3290,9 +3327,6 @@ class InvoiceDialog(QDialog):
         self.f_currency.setFont(make_font(12))
         self.f_currency.addItems(CURRENCIES)
         self.f_currency.setCurrentText(self._default_currency)
-        # (beskod 84) sista posten = fritext-fråga för annan valuta
-        # (SEK är fortfarande standard och ligger först).
-        self.f_currency.addItem(OTHER_CURRENCY_LABEL)
         # (beskod 70) valutaväxling: kursrad + live-SEK-belopp
         self.f_currency.currentIndexChanged.connect(
             self._on_currency_changed
@@ -3534,50 +3568,19 @@ class InvoiceDialog(QDialog):
     def _ensure_currency_item(self, code: str) -> bool:
         """(beskod 84) Lägg in en valutakod i rullen och välj den.
 
-        Används när «… annan valuta» valts (fritext) och när en äldre
-        post redigeras med en valuta utanför standardrullen. Falskt/
-        ogiltigt (ej 3 bokstäver) → False och rullen orörd.
+        Används bara när en ÄLDER post redigeras med en valuta utanför
+        den slutna rullen (beskod 85: SEK/USD/EUR) — värdet ska visa
+        sig, inte tyst bli SEK. Nya registreringar kan inte skapa
+        sådana poster («inget annat»). Falskt/ogiltigt (ej 3
+        bokstäver) → False och rullen orörd.
         """
         text = str(code or "").strip().upper()
         if len(text) != 3 or not text.isalpha():
             return False
         if self.f_currency.findText(text) < 0:
-            # Innan «annan»-posten så ordningen hålls ren.
-            other_idx = self.f_currency.findText(OTHER_CURRENCY_LABEL)
-            if other_idx >= 0:
-                self.f_currency.insertItem(other_idx, text)
-            else:
-                self.f_currency.addItem(text)
+            self.f_currency.addItem(text)
         self.f_currency.setCurrentText(text)
         return True
-
-    def _on_other_currency_selected(self) -> None:
-        """(beskod 84) «… annan valuta» valdes → fråga efter koden.
-
-        3 bokstäver (t.ex. JPY) läggs in i rullen och väljs; kurs
-        krävs som för alla främmande valutor. Avbryt/ogiltig kod →
-        tillbaka till SEK (standarden) utan loop.
-        """
-        from PySide6.QtWidgets import QInputDialog
-        code, ok = QInputDialog.getText(
-            self,
-            tr("invdialog.currency_other_title"),
-            tr("invdialog.currency_other_body"),
-            text="",
-        )
-        if not ok or not self._ensure_currency_item(code):
-            if ok and str(code or "").strip():
-                QMessageBox.warning(
-                    self,
-                    tr("invdialog.validation"),
-                    tr("invdialog.currency_other_invalid"),
-                )
-            self.f_currency.setCurrentText("SEK")
-            self._on_currency_changed()
-            return
-        # Ny kod vald: kör kursradens uppdatering explicit (idempotent —
-        # i Qt triggas den redan av currentIndexChanged-signalet).
-        self._on_currency_changed()
 
     def _rate_for(self, cur: str) -> float | None:
         """Förvald kurs för valutan: senast använd (settings) →
@@ -3592,13 +3595,9 @@ class InvoiceDialog(QDialog):
 
     def _on_currency_changed(self, *_args) -> None:
         """(beskod 70) SEK → ingen kurs behövs (dölj raden). Främmande
-        valuta → visa kursrad, förifyll senast använda/standardkurs.
-        (beskod 84) «… annan valuta»-posten öppnar fritext-frågan —
-        SEK är fortfarande standarden."""
+        valuta (beskod 85: ENDAST USD/EUR) → visa kursrad, förifyll
+        senast använda/standardkurs."""
         cur = self._currency()
-        if cur == OTHER_CURRENCY_LABEL:
-            self._on_other_currency_selected()
-            return
         is_sek = cur == "SEK"
         self._rate_row.setVisible(not is_sek)
         self._lbl_sek_preview.setVisible(not is_sek)

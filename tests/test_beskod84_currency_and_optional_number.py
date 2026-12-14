@@ -1,18 +1,18 @@
 # -*- coding: utf-8 -*-
-"""Valfri valuta + leverantör utan fakturanummer (beskod 84).
+"""Valutarull + leverantör utan fakturanummer (beskod 84/85).
 
-Användaren (skärmdump på registreringsdialogen):
-  • «i dialogen under belopp, ska man kunna ange annan valuta, USD
-    eller EURO, Sek är fortfarande standarden» — rullen har SEK
-    (standard) + USD/EUR/NOK/DKK/GBP/CHF sedan beskod 70; NYTT är
-    sista posten «… annan valuta (ange kod)»: fritextfråga där ANY
-    3-bokstavskod (t.ex. JPY/CZK/PLN) läggs in i rullen och väljs,
-    med kurskrav precis som övriga främmande valutor.
-  • «kunna sätta att vissa leverantörer ej behöver fakturanummer» —
-    ny kryssruta i leverantörsdialogen («Fakturanummer krävs inte»,
-    sparas som invoice_number_optional); registreringsdialogen visar
-    då etiketten utan ✱ och blockerar inte tomt nummer. Dubblett-
-    kollen körs bara när numret faktiskt är ifyllt.
+  • Beskod 84 (del b, kvarstår): «kunna sätta att vissa leverantörer
+    ej behöver fakturanummer» — ny kryssruta i leverantörsdialogen
+    («Fakturanummer krävs inte», sparas som invoice_number_optional);
+    registreringsdialogen visar då etiketten utan ✱ och blockerar
+    inte tomt nummer. Dubblettkollen körs bara när numret faktiskt
+    är ifyllt.
+  • Beskod 85 (reverserar beskod 84 del a): valutarullen är SLUTEN —
+    «USD eller EURO, SEK är fortfarande standarden — inget annat».
+    Ingen fritextvaluta («… annan valuta»); övriga valutor
+    (NOK/DKK/GBP/CHF) finns inte. Endast USD (standardkurs 11,5) och
+    EUR kräver kursrad. _ensure_currency_item finns kvar enbart för
+    ÄLDRE poster med en valuta utanför rullen vid redigering.
 
 Tester kör RIKTIG dialogkod med fejk-Qt + object.__new__ (samma
 mönster som test_beskod77/82).
@@ -180,21 +180,13 @@ class _Date:
         return "2024-05-10"
 
 
-# ── A: valfri valuta via «… annan valuta» ─────────────────────────────
-
-
-def _patch_qinput(monkeypatch, cls) -> None:
-    """_on_other_currency_selected importerar QInputDialog från
-    PySide6.QtWidgets (sys.modules) — patcha DÄR."""
-    import sys as _sys
-    widgets = _sys.modules.get("Py" + "Side6.QtWidgets")
-    monkeypatch.setattr(widgets, "QInputDialog", cls, raising=False)
+# ── A: sluten valutarull — SEK/USD/EUR, inget annat (beskod 85) ──────
 
 
 def _currency_view(ih):
     """Minimal dialog för _on_currency_changed/_ensure_currency_item."""
     view = object.__new__(ih.InvoiceDialog)
-    view.f_currency = _Combo(list(ih.CURRENCIES) + [ih.OTHER_CURRENCY_LABEL])
+    view.f_currency = _Combo(list(ih.CURRENCIES))
     view.f_currency.current = "SEK"
     view._rate_row = _Vis()
     view._lbl_sek_preview = _Vis()
@@ -220,24 +212,42 @@ def _currency_view(ih):
     return view
 
 
-def test_currency_list_sek_first_and_other_last(mods):
+def test_currency_list_is_closed_sek_usd_eur(mods):
+    """Beskod 85: rullen är SLUTEN — SEK (standard) + USD + EUR,
+    ingen fritextvaluta, inga NOK/DKK/GBP/CHF."""
     ih, _sv = mods
-    assert ih.CURRENCIES[0] == "SEK"
-    assert "EUR" in ih.CURRENCIES and "USD" in ih.CURRENCIES
+    assert ih.CURRENCIES == ["SEK", "USD", "EUR"]
     view = _currency_view(ih)
-    assert view.f_currency.items[-1] == ih.OTHER_CURRENCY_LABEL
+    assert view.f_currency.items == ["SEK", "USD", "EUR"]
+    for forbidden in ("NOK", "DKK", "GBP", "CHF", "JPY"):
+        assert forbidden not in view.f_currency.items
 
 
-def test_ensure_currency_item_inserts_and_selects(mods):
+def test_no_free_text_currency_helper_exists(mods):
+    """Beskod 84:s «… annan valuta»-fritext (OTHER_CURRENCY_LABEL,
+    _on_other_currency_selected) är BORTAGN — ingen fritextvaluta."""
+    ih, _sv = mods
+    assert not hasattr(ih, "OTHER_CURRENCY_LABEL")
+    src = Path(ih.__file__).read_text(encoding="utf-8")
+    assert "_on_other_currency_selected" not in src
+    # rullen byggs direkt från CURRENCIES — ingen sentinel-post sist
+    build = src[src.index("self.f_currency = QComboBox()"):src.index(
+        "self.f_currency = QComboBox()"
+    ) + 400]
+    assert "OTHER_CURRENCY_LABEL" not in build
+
+
+def test_ensure_currency_item_kept_only_for_legacy_records(mods):
+    """_ensure_currency_item finns kvar för ÄLDRE poster med en
+    valuta utanför rullen vid redigering — lägger in och väljer,
+    annars skulle fältet bli tomt. Nya registreringar kan inte
+    skapa sådana poster (rullen är sluten)."""
     ih, _sv = mods
     view = _currency_view(ih)
-    assert view._ensure_currency_item("jpy") is True
+    assert view._ensure_currency_item("JPY") is True
     assert "JPY" in view.f_currency.items
-    assert ih.OTHER_CURRENCY_LABEL in view.f_currency.items  # kvar sist
-    assert view.f_currency.items.index("JPY") < view.f_currency.items.index(
-        ih.OTHER_CURRENCY_LABEL
-    )
     assert view.f_currency.current == "JPY"
+    assert view.f_currency.items[0] == "SEK"  # SEK-standarden först
 
 
 def test_ensure_currency_item_rejects_invalid(mods):
@@ -250,89 +260,39 @@ def test_ensure_currency_item_rejects_invalid(mods):
     assert view.f_currency.items == before
 
 
-def test_other_currency_prompt_creates_and_shows_rate_row(
-    mods, monkeypatch,
-):
-    """«… annan valuta» → fritextfråga → koden i rullen, kursrad visas
-    (kurskrav som för alla främmande valutor)."""
+def test_usd_eur_show_rate_row_sek_hides_it(mods):
+    """SEK → kursrad dold; USD/EUR (endast dessa två främmande) →
+    kursrad visas och förifylls med standard/sparadt kurs."""
     ih, _sv = mods
     view = _currency_view(ih)
 
-    class _QInput:
-        answer = ("JPY", True)
-
-        @staticmethod
-        def getText(*a, **k):
-            return _QInput.answer
-
-    _patch_qinput(monkeypatch, _QInput)
-    view.f_currency.current = ih.OTHER_CURRENCY_LABEL
+    view.f_currency.current = "USD"
     view._on_currency_changed()
-    assert view.f_currency.current == "JPY"
-    assert "JPY" in view.f_currency.items
     assert view._rate_row.visible is True
-    assert view._lbl_rate_suffix.texts and "JPY" in (
+    assert view._lbl_rate_suffix.texts and "USD" in (
         view._lbl_rate_suffix.texts[-1]
     )
+    assert view.f_rate.value == ih.DEFAULT_EXCHANGE_RATES["USD"]
 
-
-def test_other_currency_cancel_returns_to_sek(mods, monkeypatch):
-    ih, _sv = mods
-    view = _currency_view(ih)
-
-    class _QInput:
-        answer = ("", False)
-
-        @staticmethod
-        def getText(*a, **k):
-            return _QInput.answer
-
-    _patch_qinput(monkeypatch, _QInput)
-    view.f_currency.current = ih.OTHER_CURRENCY_LABEL
+    view.f_currency.current = "EUR"
+    view.f_rate.value = None  # tomt — EUR har ingen standard
     view._on_currency_changed()
-    assert view.f_currency.current == "SEK"
+    assert view._rate_row.visible is True
+    assert view.f_rate.value is None  # ingen förifyllnad, ingen standard
+
+    view.f_currency.current = "SEK"
+    view._on_currency_changed()
     assert view._rate_row.visible is False  # SEK = ingen kurskrav
 
 
-def test_other_currency_invalid_warns_and_reverts(mods, monkeypatch):
-    ih, _sv = mods
-    view = _currency_view(ih)
-    warned: list[str] = []
-
-    class _QInput:
-        answer = ("1234", True)
-
-        @staticmethod
-        def getText(*a, **k):
-            return _QInput.answer
-
-    class _QMB:
-        @staticmethod
-        def warning(*a, **k):
-            warned.append(str(k.get("text") or (a[2] if len(a) > 2 else "")))
-
-    _patch_qinput(monkeypatch, _QInput)
-    monkeypatch.setattr(ih, "QMessageBox", _QMB, raising=False)
-    view.f_currency.current = ih.OTHER_CURRENCY_LABEL
-    view._on_currency_changed()
-    assert warned and "3 bokstäver" in warned[0]
-    assert view.f_currency.current == "SEK"
-
-
-def test_populate_custom_currency_is_kept(mods):
-    """Äldre post med valuta utanför rullen (vald via «annan») väljs
-    vid redigering i stället för att fältet blir tomt."""
+def test_populate_legacy_currency_is_kept(mods):
+    """Äldre post med valuta utanför rullen väljs vid redigering i
+    stället för att fältet blir tomt (endast via _ensure_currency_item,
+    INGA fritextval)."""
     ih, _sv = mods
     src = Path(ih.__file__).read_text(encoding="utf-8")
     assert "_ensure_currency_item(" in src
     assert 'elif str(d.get("currency", "") or "").strip():' in src
-
-
-def test_currency_i18n_keys(mods):
-    from ui.i18n import tr
-    assert tr("invdialog.currency_other_title") == "Ange valuta"
-    assert "3 bokstäver" in tr("invdialog.currency_other_body")
-    assert "3 bokstäver" in tr("invdialog.currency_other_invalid")
 
 
 # ── B: leverantör utan fakturanummer-krav ────────────────────────────

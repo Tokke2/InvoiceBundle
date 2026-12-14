@@ -1350,6 +1350,22 @@ class InvoicesView(QWidget):
             if r.get("status") not in NON_UNPAID_STATUSES
         ]
 
+    def _get_exportable_visible(self) -> list[dict]:
+        """(beskod 85) «Exportera alla» = DET MAN SER.
+
+        Det FILTRERADE urvalet (Välj leverantör, leverantörs-/typ-/
+        statusfilter, sökruta, chips) ∩ exporterbara. Väljs «Hans H»
+        exporteras ENDAST Hans H — leverantörslistan och Att betala
+        i bekräftelsen gäller samma urval. Utan filter = alla (som
+        förut). Markerade rader (Exportera markerade) påverkas inte:
+        de följer med även om ett filter just nu döljer dem.
+        """
+        return [
+            r
+            for r in self._apply_filters()
+            if r.get("status") not in NON_UNPAID_STATUSES
+        ]
+
     def _get_selected_exportable(self) -> list[dict]:
         """Markerade för export: exportmarkeringen (per id, även
         rader som ett filter just nu döljer) ∩ exporterbara.
@@ -1487,8 +1503,10 @@ class InvoicesView(QWidget):
 
     def _update_export_buttons(self) -> None:
         """Uppdaterar exportknappar (alla/markerade), markerings-
-        raden och historikräknaren."""
-        exportable = self._get_exportable()
+        raden och historikräknaren. (beskod 85) «Alla»-knappen
+        räknar det FILTRERADE urvalet — antalet matchar alltid
+        vad exporten faktiskt kommer att innehålla."""
+        exportable = self._get_exportable_visible()
         n = len(exportable)
         self._btn_export_all.setEnabled(n > 0)
         self._btn_export_all.setText(
@@ -4895,8 +4913,12 @@ class InvoicesView(QWidget):
         6. Spara i historik (inkl betalningsdatum).
         7. Öppna PDF-filen.
         8. Nollställ betalningsdatum (implicit — nästa export frågar igen).
+
+        (beskod 85) «Alla» = det MAN SER: det filtrerade urvalet
+        (Välj leverantör, filter, sök) — väljs Hans H exporteras
+        ENDAST Hans H, aldrig andra leverantörer.
         """
-        self._export_invoices(self._get_exportable())
+        self._export_invoices(self._get_exportable_visible())
 
     def _export_selected_pdf(self) -> None:
         """Exporterar BARA de markerade fakturorna till PDF.

@@ -106,10 +106,13 @@ def ih(monkeypatch):
 
 
 def test_default_usd_rate_is_user_example(ih):
-    """Användarens exempel: 1 USD = 11,5 SEK."""
+    """Användarens exempel: 1 USD = 11,5 SEK.
+
+    Beskod 85: valutarullen är SLUTEN — SEK (standard) + USD + EUR,
+    inget annat."""
     assert ih.DEFAULT_EXCHANGE_RATES["USD"] == 11.5
     assert ih.CURRENCIES[0] == "SEK"  # SEK förvald
-    assert "USD" in ih.CURRENCIES
+    assert ih.CURRENCIES == ["SEK", "USD", "EUR"]  # sluten rull, inga andra
 
 
 def test_parse_exchange_rate(ih):
@@ -246,8 +249,7 @@ def _dialog(ih, currency: str, amount_text: str, rate_text: str = "",
     }
     for m in ("parse_exchange_rate", "compute_sek_amount",
               "format_rate_sv", "format_sek_preview",
-              "fmt_amount", "DEFAULT_EXCHANGE_RATES",
-              "OTHER_CURRENCY_LABEL"):
+              "fmt_amount", "DEFAULT_EXCHANGE_RATES"):
         ns[m] = getattr(ih, m)
     code = "\n\n".join(
         _extract_method(m) for m in (

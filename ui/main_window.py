@@ -43,7 +43,7 @@ from PySide6.QtWidgets import (
     QApplication, QToolBar, QToolButton, QStatusBar,
     QMessageBox, QScrollArea, QFrame, QPushButton, QDialog, QTextEdit, QGroupBox,
     QTableWidget, QTableWidgetItem, QKeySequenceEdit, QComboBox,
-    QHeaderView, QAbstractItemView, QSizePolicy,
+    QHeaderView, QAbstractItemView, QSizePolicy, QLineEdit,
 )
 from PySide6.QtGui import (
     QActionGroup,
@@ -4827,6 +4827,59 @@ class MainWindow(QMainWindow):
         root.addWidget(box_export)
         self._refresh_export_dir_label()
 
+        # (beskod 85) Standardkurser — USD 11,5 SEK (användarens
+        # standard) + valfri EUR-kurs, justerbara i Inställningar.
+        # Sparas i settings["exchange_rates"] som vinner över den
+        # inbyggda standarden i registreringsdialogens förifyllnad.
+        from ui.invoices_helpers import DEFAULT_EXCHANGE_RATES
+        box_rates = QGroupBox(tr("settings.rates_group"))
+        v_rates = QVBoxLayout(box_rates)
+        v_rates.setSpacing(8)
+        rates_grid = QHBoxLayout()
+        rates_grid.setSpacing(12)
+        self._edit_rate_usd = QLineEdit()
+        self._edit_rate_usd.setFont(make_tabular_font(12, True))
+        self._edit_rate_usd.setMinimumHeight(36)
+        self._edit_rate_usd.setMaximumWidth(120)
+        self._edit_rate_eur = QLineEdit()
+        self._edit_rate_eur.setFont(make_tabular_font(12, True))
+        self._edit_rate_eur.setMinimumHeight(36)
+        self._edit_rate_eur.setMaximumWidth(120)
+        try:
+            saved_rates = dict(
+                self._settings.get("exchange_rates", {}) or {}
+            )
+        except Exception:
+            saved_rates = {}
+        usd_now = saved_rates.get("USD", DEFAULT_EXCHANGE_RATES["USD"])
+        self._edit_rate_usd.setText(
+            str(usd_now).replace(".", ",")
+        )
+        self._edit_rate_eur.setText(
+            str(saved_rates.get("EUR", "")).replace(".", ",")
+        )
+        lbl_usd = QLabel(tr("settings.rates_usd"))
+        lbl_eur = QLabel(tr("settings.rates_eur"))
+        rates_grid.addWidget(lbl_usd)
+        rates_grid.addWidget(self._edit_rate_usd)
+        rates_grid.addSpacing(16)
+        rates_grid.addWidget(lbl_eur)
+        rates_grid.addWidget(self._edit_rate_eur)
+        rates_grid.addStretch(1)
+        btn_rates_save = QPushButton(tr("settings.rates_save"))
+        btn_rates_save.setMinimumHeight(36)
+        bind_icon(btn_rates_save, "check", size=14, theme=cur_theme)
+        btn_rates_save.clicked.connect(self._save_default_rates)
+        rates_grid.addWidget(btn_rates_save)
+        v_rates.addLayout(rates_grid)
+        lbl_rates_hint = QLabel(tr("settings.rates_hint"))
+        lbl_rates_hint.setWordWrap(True)
+        lbl_rates_hint.setProperty("muted", True)
+        lbl_rates_hint.setStyleSheet("background:transparent;")
+        v_rates.addWidget(lbl_rates_hint)
+        root.addWidget(box_rates)
+
+
         # ── Kortkommandon ─────────────────────────────────────────────
         box_keys = QGroupBox(tr("settings.shortcuts"))
         v_keys = QVBoxLayout(box_keys)
@@ -4955,6 +5008,38 @@ class MainWindow(QMainWindow):
         root.addStretch(1)
 
         self.replace_tab_content("settings_tab", panel)
+
+
+    def _save_default_rates(self) -> None:
+        """(beskod 85) Spara standardkurserna (USD krävs, EUR valfri)
+        från Inställningar → settings["exchange_rates"]. Fel visar
+        en varning; lyckat sparande bekräftas på statusraden och
+        gäller nästa registrering direkt (kursminnet läser settings
+        vid varje dialogöppning)."""
+        from ui.invoices_helpers import apply_default_rates
+        ok, err = apply_default_rates(
+            self._settings,
+            self._edit_rate_usd.text(),
+            self._edit_rate_eur.text(),
+        )
+        if not ok:
+            QMessageBox.warning(
+                self,
+                tr("settings.rates_group"),
+                tr(
+                    "settings.rates_invalid"
+                    if err in ("usd", "eur")
+                    else "settings.rates_save_failed",
+                ),
+            )
+            return
+        msg = tr("settings.rates_saved")
+        self.set_status(msg, 6000) if hasattr(self, "set_status") else None
+        log.info(
+            "SETTINGS: standardkurser sparade (USD=%s EUR=%s)",
+            self._edit_rate_usd.text(),
+            self._edit_rate_eur.text() or "—",
+        )
 
     def _font_size_changed(self, index: int) -> None:
         """Sparar och applicerar textstorleken direkt i alla öppna vyer."""
