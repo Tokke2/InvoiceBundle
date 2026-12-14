@@ -55,7 +55,9 @@ def test_no_archive_at_match():
     assert "MATCH-ARKIV" not in t
     # Matchningsflödena i övrigt oförändrade (beskod 22/23)
     assert 'row["saved_template_resolved"] = True' in t
-    assert "note = self._learn_from_match(row, chosen)" in t
+    assert "note = self._learn_from_match(row, chosen, rescan=rescan)" in t
+    # beskod 81: bulk-vägen kör EN gemensam omprövning i stället
+    assert "def _bulk_resolve_uncertain_rows" in t
 
 
 def test_backsort_targets_import_year_archive():

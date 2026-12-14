@@ -128,14 +128,18 @@ def test_forslag_batch_2_delivered_with_fresh_ids():
     b7 = _read("docs/FORSLAG-BATCH-7.md")
     for pid in range(76, 86):
         assert f"## {pid}." in b7, pid
-    # Batch 8 (beskod 70, milstolpe): ID 86-95 levererade —
-    # nästa milstolpe 80, nästa lista ID 96-105
+    # Batch 8 (beskod 70, milstolpe): ID 86-95 levererade
     b8 = _read("docs/FORSLAG-BATCH-8.md")
     for pid in range(86, 96):
         assert f"## {pid}." in b8, pid
-    assert status["next_milestone"] == 80
-    assert status["next_proposal_id"] == 96
-    assert status["next_batch_id"] == 9
+    # Batch 9 (beskod 80, milstolpe): ID 96-105 levererade —
+    # nästa milstolpe 90, nästa lista ID 106-115
+    b9 = _read("docs/FORSLAG-BATCH-9.md")
+    for pid in range(96, 106):
+        assert f"## {pid}." in b9, pid
+    assert status["next_milestone"] == 90
+    assert status["next_proposal_id"] == 106
+    assert status["next_batch_id"] == 10
     assert len(status["used_proposal_ids"]) == 95
     assert len(set(status["used_proposal_ids"])) == 95
     assert status["batches_delivered"][-1]["batch"] == 8

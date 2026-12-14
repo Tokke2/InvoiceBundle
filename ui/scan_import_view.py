@@ -4722,10 +4722,154 @@ class ScanImportView(QWidget):
         )
         return True
 
+    def _resolve_uncertain_before_create(
+        self, idxs: list[int]
+    ) -> tuple[set[int], list[str]]:
+        """Osäkra markerade rader innan Skapa — EN fråga för gruppen.
+
+        (beskod 81, användarens «kryssa i dem och behandla»):
+        1) sparade mallar prövas först per rad (besked 23) — en
+           träff som läser tillbaka exakt fakturanummer + belopp är
+           användarens egna mallar och rensar osäkerheten utan
+           fråga;
+        2) minst två rader kvar får EN leverantörsfråga för
+           SAMTLIGA (bulk) i stället för en dialog per rad;
+        3) en ensam kvarvarande rad frågas som vanligt.
+        Returnerar (unresolved-index, inlärningsnotiser). Osäkra
+        rader som inte gick att tillämpa hamnar i unresolved och
+        registreras inte (appen gissar aldrig).
+        """
+        unresolved: set[int] = set()
+        notes: list[str] = []
+        uncertain_idxs = [
+            i for i in idxs if self._rows[i].get("match_uncertain")
+        ]
+        if len(uncertain_idxs) >= 2:
+            auto: set[int] = set()
+            for i in uncertain_idxs:
+                try:
+                    if self._try_match_saved_templates(self._rows[i]):
+                        auto.add(i)
+                except Exception:
+                    pass
+            remaining = [i for i in uncertain_idxs if i not in auto]
+            if len(remaining) >= 2:
+                result = self._bulk_resolve_uncertain_rows(
+                    [self._rows[i] for i in remaining]
+                )
+                if result is None:
+                    # Avbryt: inget registreras på gissning.
+                    unresolved.update(remaining)
+                else:
+                    applied, note = result
+                    if note:
+                        notes.append(note)
+                    # En rad som inte gick att tillämpa (t.ex. fel i
+                    # mallen) förblir osäker och stannar i listan.
+                    unresolved.update(
+                        i for i in remaining
+                        if self._rows[i].get("match_uncertain")
+                    )
+            elif len(remaining) == 1:
+                if not self._ask_user_for_match(self._rows[remaining[0]]):
+                    unresolved.add(remaining[0])
+        else:
+            for i in uncertain_idxs:
+                if not self._ask_user_for_match(self._rows[i]):
+                    unresolved.add(i)
+        return unresolved, notes
+
+    def _bulk_resolve_uncertain_rows(
+        self, rows: list[dict]
+    ) -> tuple[list[dict], str] | None:
+        """(beskod 81) EN leverantörsfråga för flera markerade rader.
+
+        Samma väg som enskilda matchningsdialogen (_apply_manual_match)
+        körs för SAMTLIGA markerade rader med EN gemensam leverantör —
+        mall läses in per rad, inlärningen räknas per fil (varje
+        bekräftelse stärker leverantören) och omprövningen av parkerade
+        original + bevakad mapp körs EN gång efter hela gruppen. Avbryt
+        → None, ingenting rörs. Returnerar (tillämpade rader, notis).
+        """
+        if not rows:
+            return ([], "")
+        chosen = self._ask_supplier_choice(len(rows))
+        if not chosen:
+            return None
+        applied: list[dict] = []
+        for row in rows:
+            try:
+                self._apply_manual_match(
+                    row, chosen, kind="supplier", candidates=[],
+                    rescan=False,
+                )
+                applied.append(row)
+            except Exception as exc:
+                log.warning(
+                    "SCAN_IMPORT: bulk-koppling av %s misslyckades: %s",
+                    row.get("file", ""), exc,
+                )
+        note = ""
+        if applied:
+            note = self._rescan_everything_after_learning() or ""
+        log.info(
+            "SCAN_IMPORT: bulk-koppling — %d rader kopplade till %s",
+            len(applied), chosen,
+        )
+        return applied, note
+
+    def _ask_supplier_choice(self, n: int) -> str:
+        """EN dialog: vilken leverantör gäller för SAMTLIGA markerade?"""
+        options = sorted({
+            str(s.get("name", "")).strip()
+            for s in self._suppliers()
+            if str(s.get("name", "")).strip()
+        })
+        if not options:
+            QMessageBox.information(
+                self, tr("scan.bulk_assign_title"),
+                tr("scan.match_no_options"),
+            )
+            return ""
+        dlg = QDialog(self)
+        dlg.setWindowTitle(tr("scan.bulk_assign_title"))
+        layout = QVBoxLayout(dlg)
+        intro = QLabel(tr("scan.bulk_assign_body", n=n))
+        intro.setWordWrap(True)
+        layout.addWidget(intro)
+        layout.addWidget(QLabel(tr("scan.match_ask_supplier_label")))
+        combo = QComboBox(dlg)
+        combo.addItems(options)
+        combo.setCurrentIndex(-1)
+        combo.setPlaceholderText(tr("scan.match_ask_placeholder"))
+        layout.addWidget(combo)
+        buttons = QHBoxLayout()
+        btn_cancel = QPushButton(tr("common.cancel"))
+        btn_cancel.clicked.connect(dlg.reject)
+        btn_use = QPushButton(tr("scan.bulk_assign_use"))
+        btn_use.setDefault(True)
+
+        def _accept() -> None:
+            if combo.currentIndex() >= 0:
+                dlg.accept()
+
+        btn_use.clicked.connect(_accept)
+        buttons.addStretch()
+        buttons.addWidget(btn_cancel)
+        buttons.addWidget(btn_use)
+        layout.addLayout(buttons)
+        if dlg.exec() != QDialog.DialogCode.Accepted:
+            log.info(
+                "SCAN_IMPORT: bulk-koppling avbröts — %d osäkra rader "
+                "lämnas orörda", n,
+            )
+            return ""
+        return combo.currentText().strip()
+
     def _apply_manual_match(
         self, row: dict, chosen: str,
         kind: str = "", candidates: list | None = None,
-        amount: float | None = None,
+        amount: float | None = None, rescan: bool = True,
     ) -> str:
         """Tillämpar användarens eget leverantörsval på en rad.
 
@@ -4738,7 +4882,9 @@ class ScanImportView(QWidget):
         Ett rättat belopp ur bekräftelsen vinner alltid över det
         avlästa. Efteråt lär sig appen av valet (se
         _learn_from_match); inlärningsnotisen returneras för
-        statustexten.
+        statustexten. (beskod 81) rescan=False stänger av den
+        enskilda omprövningen — bulk-kopplingen kör EN gemensam
+        efter hela gruppen.
         """
         candidates = list(candidates or [])
         text = str(row.get("_text", "") or "")
@@ -4842,7 +4988,7 @@ class ScanImportView(QWidget):
             "SCAN_IMPORT: användaren matchade %s mot %s manuellt",
             row.get("file", ""), chosen,
         )
-        note = self._learn_from_match(row, chosen)
+        note = self._learn_from_match(row, chosen, rescan=rescan)
         row["status"] = self._compute_status(
             row, bool(text or row.get("_path"))
         )
@@ -5756,7 +5902,7 @@ class ScanImportView(QWidget):
 
         return template_name, matched_template, accepted_fields, derived_template
 
-    def _learn_from_match(self, row: dict, chosen: str) -> str:
+    def _learn_from_match(self, row: dict, chosen: str, rescan: bool = True) -> str:
         """Lär leverantörskännetecken och sparar verifierad mall direkt vid matchning.
 
         Varje manuell matchning härleder och sparar leverantörens mall
@@ -5921,12 +6067,15 @@ class ScanImportView(QWidget):
                 ))
             # Efter en manuell matchning prövas ALLT om mot den nya
             # kunskapen: raderna i Import, de parkerade originalen och
-            # hela den bevakade mappen (i bakgrunden).
-            rescan_note = self._rescan_everything_after_learning(
-                exclude=row
-            )
-            if rescan_note:
-                notes.append(rescan_note)
+            # hela den bevakade mappen (i bakgrunden). (beskod 81)
+            # Bulk-vägen stänger av det här och kör EN gemensam
+            # omprövning efter hela gruppen — aldrig en per rad.
+            if rescan:
+                rescan_note = self._rescan_everything_after_learning(
+                    exclude=row
+                )
+                if rescan_note:
+                    notes.append(rescan_note)
             return " ".join(notes)
         except Exception as exc:
             log.warning("learn from match: %s", exc)
@@ -9846,12 +9995,13 @@ class ScanImportView(QWidget):
 
         # En rad med osäker leverantörs-/mallmatchning får aldrig
         # registreras på en gissning — fråga först, och avbryter
-        # användaren registreras den inte alls.
-        unresolved: set[int] = set()
-        for i in idxs:
-            if self._rows[i].get("match_uncertain"):
-                if not self._ask_user_for_match(self._rows[i]):
-                    unresolved.add(i)
+        # användaren registreras den inte alls. (beskod 81) MARKERADE
+        # osäkra rader hanteras i bulk: sparade mallar först (besked
+        # 23), därefter EN leverantörsfråga för SAMTLIGA i stället
+        # för en dialog per rad.
+        unresolved, bulk_learning_notes = (
+            self._resolve_uncertain_before_create(idxs)
+        )
         if unresolved:
             self._refresh_table()
             QMessageBox.warning(
@@ -9925,7 +10075,7 @@ class ScanImportView(QWidget):
                 ))
 
         created = 0
-        template_learning_notes: list[str] = []
+        template_learning_notes: list[str] = list(bulk_learning_notes)
         template_confirmation_recorded = False
         for i in sorted(ready, reverse=True):
             if i in skip_idxs:
