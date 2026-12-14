@@ -2476,6 +2476,15 @@ class ScanImportView(QWidget):
         bind_icon(self._btn_templates, "settings", size=14)
         self._btn_templates.clicked.connect(self._open_templates_manager)
         row3.addWidget(btn_create)
+        # (beskod 82) «Kryssa osäkra»: ett klick markerar ALLA osäkra
+        # rader i tabellen — därefter är flödet Skapa → EN leverantörs-
+        # fråga (beskod 81). Hela veckans stapel behandlas på tre klick.
+        btn_uncertain = QPushButton(tr("scan.mark_uncertain_btn"))
+        self._btn_mark_uncertain = btn_uncertain
+        btn_uncertain.setToolTip(tr("scan.mark_uncertain_tip"))
+        bind_icon(btn_uncertain, "eye", size=14)
+        btn_uncertain.clicked.connect(self._mark_uncertain_rows)
+        row3.addWidget(btn_uncertain)
         row3.addWidget(self._btn_mark_ready_move)
         row3.addWidget(btn_open_dlg)
         row3.addWidget(btn_print)
@@ -2560,6 +2569,38 @@ class ScanImportView(QWidget):
         if getattr(self, "_populating_table", False):
             return
         self._update_preview_panel(reset_page=True)
+
+    def _mark_uncertain_rows(self) -> None:
+        """(beskod 82) Ett klick: markera SAMTLIGA osäkra rader.
+
+        Väljer ut alla rader med osäker leverantörs-/mallmatchning
+        (match_uncertain) i tabellen — därefter är det bara klicka
+        Skapa, så hanteras gruppen med EN leverantörsfråga (beskod
+        81). Rensar först tidigare markering så urvalet blir
+        exakt «alla osäkra just nu». Skrivskyddade felrader hoppar
+        över: de kan inte matchas, bara läsas om/bort.
+        """
+        tbl = getattr(self, "_tbl", None)
+        if tbl is None:
+            return
+        uncertain = [
+            i for i, row in enumerate(self._rows)
+            if row.get("match_uncertain") and not row.get("_scan_error")
+        ]
+        tbl.clearSelection()
+        for i in uncertain:
+            tbl.selectRow(i)
+        self._update_preview_panel(reset_page=True)
+        if uncertain:
+            self._lbl_status.setText(tr(
+                "scan.mark_uncertain_status", n=len(uncertain)
+            ))
+            log.info(
+                "SCAN_IMPORT: kryssa osäkra — %d rader markerade",
+                len(uncertain),
+            )
+        else:
+            self._lbl_status.setText(tr("scan.mark_uncertain_none"))
 
     def resizeEvent(self, event) -> None:  # noqa: N802
         super().resizeEvent(event)
@@ -4793,7 +4834,7 @@ class ScanImportView(QWidget):
         """
         if not rows:
             return ([], "")
-        chosen = self._ask_supplier_choice(len(rows))
+        chosen = self._ask_supplier_choice(len(rows), rows=rows)
         if not chosen:
             return None
         applied: list[dict] = []
@@ -4818,7 +4859,35 @@ class ScanImportView(QWidget):
         )
         return applied, note
 
-    def _ask_supplier_choice(self, n: int) -> str:
+    @staticmethod
+    def _order_supplier_options(rows: list[dict], options: list[str]) -> list[str]:
+        """(beskod 82) Kandidater först: leverantörerna som matchnings-
+        bedömningen/logotypen redan pekat ut ligger TOPPEN i listan
+        (utan dubletter) — oftast är rätt svar först, två klick i
+        stället för att leta i hela registret."""
+        if not options:
+            return []
+        preferred: list[str] = []
+        seen: set[str] = set()
+        for row in rows or []:
+            for cand in (row.get("match_candidates") or []):
+                name = str(
+                    cand.get("name", "") if isinstance(cand, dict) else cand
+                ).strip()
+                if name and name.lower() not in seen:
+                    seen.add(name.lower())
+                    preferred.append(name)
+            folder = str(row.get("folder_supplier_candidate", "") or "").strip()
+            if folder and folder.lower() not in seen:
+                seen.add(folder.lower())
+                preferred.append(folder)
+        rest = [o for o in options if o.lower() not in seen]
+        preferred = [p for p in preferred if p.lower() in {
+            o.lower() for o in options
+        }]
+        return preferred + rest
+
+    def _ask_supplier_choice(self, n: int, rows: list[dict] | None = None) -> str:
         """EN dialog: vilken leverantör gäller för SAMTLIGA markerade?"""
         options = sorted({
             str(s.get("name", "")).strip()
@@ -4831,6 +4900,7 @@ class ScanImportView(QWidget):
                 tr("scan.match_no_options"),
             )
             return ""
+        options = self._order_supplier_options(list(rows or []), options)
         dlg = QDialog(self)
         dlg.setWindowTitle(tr("scan.bulk_assign_title"))
         layout = QVBoxLayout(dlg)

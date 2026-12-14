@@ -131,7 +131,7 @@ class _Recorder:
 
 def _bare_bulk_view(view_mod, monkeypatch, recorder, choice, rescans):
     view = object.__new__(view_mod.ScanImportView)
-    view._ask_supplier_choice = lambda n: choice
+    view._ask_supplier_choice = lambda n, rows=None: choice
     view._apply_manual_match = recorder
     view._rescan_everything_after_learning = lambda *a, **k: (
         rescans.append(1) or ""

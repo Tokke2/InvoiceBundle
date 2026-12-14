@@ -2593,6 +2593,101 @@ class InvoicesView(QWidget):
             pass
         return False
 
+    def _duplicate_hits_for(self, inv_nr: str, supplier: str) -> list[dict]:
+        """(beskod 82) Träfflistan bakom dubblettkollen — frågan visar
+        VILKEN post som krockar (leverantör · belopp · datum · status)
+        i stället för ett påstående utan kropp."""
+        try:
+            invoices_engine = getattr(self._app, "invoices", None)
+            if invoices_engine and hasattr(
+                invoices_engine, "check_duplicate_number"
+            ):
+                hits = invoices_engine.check_duplicate_number(
+                    inv_nr, supplier
+                )
+                if hits:
+                    return list(hits)
+        except Exception:
+            pass
+        nr_key = str(inv_nr or "").strip().casefold()
+        sup_key = str(supplier or "").strip().casefold()
+        if not nr_key or not sup_key:
+            return []
+        try:
+            return [
+                inv for inv in self._all_data
+                if str(inv.get("invoice_number", "")).strip().casefold()
+                == nr_key
+                and str(inv.get("supplier", "")).strip().casefold()
+                == sup_key
+            ]
+        except Exception:
+            return []
+
+    def _duplicate_hits_except_self(
+        self, inv_nr: str, supplier: str, exclude_id: str
+    ) -> list[dict]:
+        """(beskod 82) Som _duplicate_hits_for men den redigerade
+        posten exkluderas (id + arkivslaget exclude_id)."""
+        try:
+            invoices_engine = getattr(self._app, "invoices", None)
+            if invoices_engine and hasattr(
+                invoices_engine, "check_duplicate_number"
+            ):
+                hits = invoices_engine.check_duplicate_number(
+                    inv_nr, supplier, exclude_id=str(exclude_id or "")
+                )
+                if hits:
+                    return [h for h in hits if isinstance(h, dict)]
+        except Exception:
+            pass
+        nr_key = str(inv_nr or "").strip().casefold()
+        sup_key = str(supplier or "").strip().casefold()
+        if not nr_key or not sup_key:
+            return []
+        try:
+            return [
+                inv for inv in self._all_data
+                if str(inv.get("id", "") or "") != str(exclude_id or "")
+                and str(inv.get("invoice_number", "")).strip().casefold()
+                == nr_key
+                and str(inv.get("supplier", "")).strip().casefold()
+                == sup_key
+            ]
+        except Exception:
+            return []
+
+    @staticmethod
+    def _format_duplicate_hits(hits: list[dict]) -> str:
+        """(beskod 82) Kroppen i dublett-frågan: upp till tre träffar
+        «leverantör · belopp · datum · status» + ev. räknesumma."""
+        lines: list[str] = []
+        try:
+            shown = hits[:3]
+        except (TypeError, ValueError):
+            shown = []
+        for inv in shown:
+            try:
+                amount = fmt_amount(
+                    float(inv.get("total_amount") or 0)
+                )
+            except (TypeError, ValueError):
+                amount = "—"
+            date = str(
+                inv.get("date") or inv.get("created_at") or ""
+            ).strip()[:10] or "—"
+            lines.append(tr(
+                "invoices.duplicate_hit_line",
+                supplier=str(inv.get("supplier", "") or "—"),
+                amount=amount,
+                date=date,
+                status=str(inv.get("status", "") or "—"),
+            ))
+        extra = len(hits) - len(shown)
+        if extra > 0:
+            lines.append(tr("invoices.duplicate_hit_more", n=extra))
+        return "\n".join(lines)
+
     def _duplicate_number_except_self(
         self, inv_nr: str, supplier: str, exclude_id: str
     ) -> bool:
@@ -2853,17 +2948,26 @@ class InvoicesView(QWidget):
 
         data = dlg.get_data()
 
-        # Dubblettskydd: samma fakturanummer + leverantör
-        if self._check_duplicate_number(
+        # Dubblettskydd: samma fakturanummer + leverantör — frågan
+        # visar (beskod 82) VILKEN post som krockar: leverantör ·
+        # belopp · datum · status, så verkliga dubletter syns direkt.
+        dup_hits = self._duplicate_hits_for(
             data["invoice_number"], data["supplier"]
-        ):
+        )
+        if dup_hits:
+            details = self._format_duplicate_hits(dup_hits)
             reply = QMessageBox.question(
                 self,
                 tr("invoices.duplicate_confirm_title"),
                 tr(
-                    "invoices.duplicate_confirm_body",
+                    "invoices.duplicate_confirm_body_details",
                     nr=data["invoice_number"],
                     supplier=data["supplier"],
+                    details=details or tr(
+                        "invoices.duplicate_confirm_body",
+                        nr=data["invoice_number"],
+                        supplier=data["supplier"],
+                    ),
                 ),
                 QMessageBox.StandardButton.Yes
                 | QMessageBox.StandardButton.No,
@@ -2952,21 +3056,29 @@ class InvoicesView(QWidget):
         if dlg.exec() != QDialog.DialogCode.Accepted:
             return
         data = dlg.get_data()
-        # (beskod 80) Dubblettskydd vid REDIGERING också: en nummer-
+        # (beskod 80/82) Dubblettskydd vid REDIGERING också: en nummer-
         # ändning får inte tyst skapa två poster med samma leverantör
-        # + fakturanummer. Den egna posten räknas inte (exclude_id).
-        if self._duplicate_number_except_self(
+        # + fakturanummer. Den egna posten räknas inte (exclude_id),
+        # och frågan visar vilken post som krockar (beskod 82).
+        dup_hits = self._duplicate_hits_except_self(
             data.get("invoice_number", ""),
             data.get("supplier", ""),
             str(inv.get("id", "") or ""),
-        ):
+        )
+        if dup_hits:
+            details = self._format_duplicate_hits(dup_hits)
             reply = QMessageBox.question(
                 self,
                 tr("invoices.duplicate_confirm_title"),
                 tr(
-                    "invoices.duplicate_confirm_body",
+                    "invoices.duplicate_confirm_body_details",
                     nr=data["invoice_number"],
                     supplier=data["supplier"],
+                    details=details or tr(
+                        "invoices.duplicate_confirm_body",
+                        nr=data["invoice_number"],
+                        supplier=data["supplier"],
+                    ),
                 ),
                 QMessageBox.StandardButton.Yes
                 | QMessageBox.StandardButton.No,
