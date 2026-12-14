@@ -45,6 +45,7 @@ import unicodedata
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
+import difflib
 
 log = logging.getLogger("ScanImport")
 _FITZ_LOCK = threading.RLock()
@@ -1111,6 +1112,121 @@ def supplier_org_conflict(
     return not bool(expected_orgs & invoice_orgs)
 
 
+#: (beskod 80) Stavfel-tolerans: likhetströskel (difflib-ratio) för
+#: när ett OCR-/stavfelstörat namn räknas som ett FÖRSLAG på
+#: leverantör. Förslaget ställs alltid som en fråga till användaren —
+#: det kopplas aldrig självt.
+TYPO_SIMILARITY_THRESHOLD = 0.82
+
+#: Rader som INTE är namnliknande (etiketter/siffror/totaler) i
+#: stavfel-jämförelsen av fakturatextens rader.
+_NAME_LINE_SKIP_RE = re.compile(
+    r"^(faktura|invoice|ocr|kund|customer|sid|sida|page|datum|date|"
+    r"att betala|total|delsumma|subtotal|moms|vat|org|bankgiro|bg|"
+    r"pg|plusgiro|f:f|referens|er referens|vår referens|sida 1)",
+    re.IGNORECASE,
+)
+
+
+def _name_like_lines(text: str) -> list[str]:
+    """Namnliknande rader ur fakturatexten: toppen + foten (företagsnamn
+    trycks nästan alltid i brevhuvudet eller sidfoten)."""
+    raw_lines = [
+        re.sub(r"\s+", " ", line).strip()
+        for line in (text or "").splitlines()
+    ]
+    raw_lines = [line for line in raw_lines if line]
+    picked: list[str] = []
+    candidates = raw_lines[:8] + raw_lines[-8:]
+    for line in candidates:
+        if len(line) < 4 or len(line) > 60:
+            continue
+        if _NAME_LINE_SKIP_RE.match(line):
+            continue
+        digits = sum(ch.isdigit() for ch in line)
+        if digits > len(line) / 2:
+            continue
+        if not re.search(r"[A-Za-zÅÄÖåäöÀ-ž]", line):
+            continue
+        picked.append(line)
+    # Deduplicera i ordning, begränsa jämförelsekostnaden.
+    seen: set[str] = set()
+    out: list[str] = []
+    for line in picked:
+        key = _fold_text(line)
+        if key in seen:
+            continue
+        seen.add(key)
+        out.append(line)
+    return out[:12]
+
+
+def _typo_supplier_candidates(
+    text: str, suppliers: list[dict]
+) -> list[dict[str, Any]]:
+    """(beskod 80) Stavfel-toleranta förslag när INGEN signal träffat.
+
+    Körs bara när den vanliga matchningen hittade NOTHING (ingen
+    fullständig namnträff, inga ordträffar, inga alias): OCR- och
+    stavfelstörade namn ("Saint-Gobain Autover" mot registrets
+    "Saint-Gobain Automotive AB", "Pilkigton" mot "Pilkington")
+    jämförs radvis och ordvis mot register-/aliasnamnen och ger
+    FÖRSLAG — aldrig ett säkert val. Resultatet är alltid
+    ``uncertain``-kandidater som användaren får bekräfta eller
+    förkasta; appen kopplar aldrig nåt självt på gissning.
+    """
+    lines = _name_like_lines(text or "")
+    if not lines or not suppliers:
+        return []
+    threshold = float(TYPO_SIMILARITY_THRESHOLD)
+    scored: list[tuple[float, str]] = []
+    for sup in suppliers:
+        if not isinstance(sup, dict):
+            continue
+        names = [str(sup.get("name", "")).strip()]
+        names.extend(
+            str(alias).strip() for alias in _supplier_aliases(sup)
+        )
+        best = 0.0
+        best_name = ""
+        for name in names:
+            if not name:
+                continue
+            name_fold = _fold_text(name)
+            name_toks = _name_tokens(name)
+            for line in lines:
+                line_fold = _fold_text(line)
+                line_toks = [
+                    tok for tok in _name_tokens(line)
+                    if len(tok) >= 4
+                ]
+                ratio = difflib.SequenceMatcher(
+                    None, line_fold, name_fold
+                ).ratio()
+                if ratio > best:
+                    best, best_name = ratio, name
+                for tok in line_toks:
+                    for nt in name_toks:
+                        if len(nt) < 5:
+                            continue
+                        if abs(len(tok) - len(nt)) > max(len(tok), len(nt)) * 0.35:
+                            continue
+                        tr_ = difflib.SequenceMatcher(
+                            None, tok, nt
+                        ).ratio()
+                        if tr_ > best:
+                            best, best_name = tr_, name
+        if best >= threshold and best_name:
+            scored.append((best, str(sup.get("name", "")).strip() or best_name))
+    if not scored:
+        return []
+    scored.sort(key=lambda pair: -pair[0])
+    return [
+        {"name": name, "score": 3, "signals": ["typo_tolerant"]}
+        for _ratio, name in scored[:2]
+    ]
+
+
 def assess_supplier_match(
     text: str, suppliers: list[dict]
 ) -> dict[str, Any]:
@@ -1124,6 +1240,21 @@ def assess_supplier_match(
     """
     candidates = _supplier_match_candidates(text, suppliers)
     if not candidates:
+        # (beskod 80) Stavfel-tolerans: ingen ordinär signal alls —
+        # OCR-/stavfelstörat namn kan ändå peka på en registerleverantör.
+        # Alltid OSÄKER kandidat att bekräfta, aldrig ett självmat val.
+        typo = _typo_supplier_candidates(text, suppliers)
+        if typo:
+            return {
+                "status": "uncertain",
+                "supplier": "",
+                "candidates": typo,
+                "uncertain": True,
+                "reason": (
+                    "typo_candidate" if len(typo) == 1
+                    else "typo_candidates"
+                ),
+            }
         return {
             "status": "none",
             "supplier": "",
@@ -4509,7 +4640,10 @@ def observe_confirmed_supplier_logo(
 
     conf_key = str(
         confirmation_id
-        or f"path:{_source_path_key(str(pdf_path)) or pdf_path.name}"
+        # (beskod 80) _confirmation_path_key — det gamla namnet
+        # (_source_path_key) fanns ALDRIG: NameError dödade tyst
+        # logotypinlärningen när confirmation_id var tomt.
+        or f"path:{_confirmation_path_key(str(pdf_path)) or pdf_path.name}"
     ).strip()
 
     promoted: tuple[dict, str, int, dict] | None = None

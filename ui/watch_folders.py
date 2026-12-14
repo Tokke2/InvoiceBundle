@@ -2579,6 +2579,60 @@ class WatchManager(QObject):
         self._scan_seen_keys.clear()
         return pruned
 
+    def _prune_parked_missing_files(self) -> int:
+        """(beskod 80) Parkerade poster vars fil försvunnit städas bort.
+
+        En parkerad original kan inte hanteras när filen inte längre
+        finns på DISKEN (flyttad/rensad utanför appen): registrering
+        misslyckas vid bilagehanteringen och raden ligger bara kvar
+        och frågar, om och om igen. Rensningen är SKYDDAD mot
+        nätverksdiskar som är frånkopplade: posten tas bara bort när
+        dess bevakade rotmapp fortfarande är läsbar men själva filen
+        saknas — är rotmappen borta (disk nere) sparas ALLT, ingen
+        tolkning förloras.
+        """
+        parked = self._config.get("parked")
+        if not isinstance(parked, list) or not parked:
+            return 0
+        keep: list[dict] = []
+        pruned = 0
+        for entry in parked:
+            if not isinstance(entry, dict):
+                keep.append(entry)
+                continue
+            p = str(entry.get("path", "") or "")
+            if not p:
+                keep.append(entry)
+                continue
+            root = self.root_for_path(p)
+            if not root:
+                keep.append(entry)
+                continue
+            try:
+                root_ok = Path(root).is_dir()
+                file_ok = Path(p).is_file()
+            except OSError:
+                keep.append(entry)
+                continue
+            if root_ok and not file_ok:
+                pruned += 1
+                continue
+            keep.append(entry)
+        if pruned:
+            self._config["parked"] = keep
+            self._scan_stats["parked_pruned"] = (
+                self._scan_stats.get("parked_pruned", 0) + pruned
+            )
+            self._save()
+            self.changed.emit()
+            log.info(
+                "SCAN_WATCH: städade %d parkerade poster vars fil "
+                "försvunnit (rot läsbar) — filer som finns berörs "
+                "inte",
+                pruned,
+            )
+        return pruned
+
     def _complete_scan(self, announce: bool = True) -> None:
         """Loggar sammanfattningen och meddelar vyn att skanningen är klar."""
         # Sammanfattningen loggas bara när själva utfallet ändras.
@@ -2680,6 +2734,12 @@ class WatchManager(QObject):
                     "SCAN_WATCH: rensade cachar för filer som "
                     "flyttats/raderats (minneshantering)"
                 )
+        except Exception:
+            pass
+        try:
+            # (beskod 80) parkerade poster för filer som försvunnit
+            # (med bevakad rot kvar) städas — offline-disk skyddas.
+            self._prune_parked_missing_files()
         except Exception:
             pass
         try:

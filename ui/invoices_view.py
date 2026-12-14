@@ -2593,6 +2593,45 @@ class InvoicesView(QWidget):
             pass
         return False
 
+    def _duplicate_number_except_self(
+        self, inv_nr: str, supplier: str, exclude_id: str
+    ) -> bool:
+        """(beskod 80) Dubblettkoll vid redigering: som
+        _check_duplicate_number men den redigerade posten exkluderas,
+        och jämförelsen är känslighetsneutral (casefold) i fallbacken."""
+        try:
+            invoices_engine = getattr(self._app, "invoices", None)
+            if invoices_engine and hasattr(
+                invoices_engine, "check_duplicate_number"
+            ):
+                hits = invoices_engine.check_duplicate_number(
+                    inv_nr, supplier, exclude_id=str(exclude_id or "")
+                )
+                if hits:
+                    return True
+        except Exception:
+            pass
+        nr_key = str(inv_nr or "").strip().casefold()
+        sup_key = str(supplier or "").strip().casefold()
+        if not nr_key or not sup_key:
+            return False
+        try:
+            for inv in self._all_data:
+                if (
+                    str(inv.get("id", "") or "") == str(exclude_id or "")
+                ):
+                    continue
+                if (
+                    str(inv.get("invoice_number", "")).strip().casefold()
+                    == nr_key
+                    and str(inv.get("supplier", "")).strip().casefold()
+                    == sup_key
+                ):
+                    return True
+        except Exception:
+            pass
+        return False
+
     def _safe_mark_paid(self, ids: list[str]) -> int:
         """Markerar fakturor som betalda (engine först, fallback CRUD)."""
         try:
@@ -2913,6 +2952,28 @@ class InvoicesView(QWidget):
         if dlg.exec() != QDialog.DialogCode.Accepted:
             return
         data = dlg.get_data()
+        # (beskod 80) Dubblettskydd vid REDIGERING också: en nummer-
+        # ändning får inte tyst skapa två poster med samma leverantör
+        # + fakturanummer. Den egna posten räknas inte (exclude_id).
+        if self._duplicate_number_except_self(
+            data.get("invoice_number", ""),
+            data.get("supplier", ""),
+            str(inv.get("id", "") or ""),
+        ):
+            reply = QMessageBox.question(
+                self,
+                tr("invoices.duplicate_confirm_title"),
+                tr(
+                    "invoices.duplicate_confirm_body",
+                    nr=data["invoice_number"],
+                    supplier=data["supplier"],
+                ),
+                QMessageBox.StandardButton.Yes
+                | QMessageBox.StandardButton.No,
+                QMessageBox.StandardButton.No,
+            )
+            if reply != QMessageBox.StandardButton.Yes:
+                return
         try:
             self._app.update_invoice(inv["id"], data)
         except Exception as exc:
