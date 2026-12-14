@@ -10,14 +10,14 @@ from PySide6.QtGui import QColor
 try:
     from ui.invoices_helpers import (
         COL_ALIGN, COL_KEYS, COL_LABELS, STATUS_COLORS, fmt_amount,
-        make_font,
+        format_currency_cell, make_font,
     )
     from ui.i18n import tr, tr_list, tr_status, tr_type
     from ui.typography import make_tabular_font, scaled_point_size
 except ImportError:  # pragma: no cover - standalone imports
     from invoices_helpers import (  # type: ignore[no-redef]
         COL_ALIGN, COL_KEYS, COL_LABELS, STATUS_COLORS, fmt_amount,
-        make_font,
+        format_currency_cell, make_font,
     )
     from i18n import tr, tr_list, tr_status, tr_type  # type: ignore[no-redef]
     from typography import (  # type: ignore[no-redef]
@@ -264,6 +264,10 @@ class InvoiceTableModel(QAbstractTableModel):
     def _display_text(self, invoice: dict, key: str, raw: Any) -> str:
         if key == "total_amount":
             return fmt_amount(self._as_float(raw), "").strip()
+        if key == "currency":
+            # (förslag 88) Visa «100 USD → 1 150 SEK» för främmande
+            # valuta så omvandlingen syns utan att öppna fakturan.
+            return format_currency_cell(invoice)
         if key == "pages":
             pages = self._page_count(invoice)
             return str(pages) if pages else ""

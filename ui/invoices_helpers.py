@@ -1400,7 +1400,7 @@ COLUMNS: list[tuple[str, str, int, Qt.AlignmentFlag]] = [
     ("Förfaller",  "due_date",       108, Qt.AlignmentFlag.AlignCenter),
     ("Betaldatum", "payment_date",   108, Qt.AlignmentFlag.AlignCenter),
     ("Belopp",     "total_amount",   148, Qt.AlignmentFlag.AlignRight),
-    ("Valuta",     "currency",        68, Qt.AlignmentFlag.AlignCenter),
+    ("Valuta",     "currency",        140, Qt.AlignmentFlag.AlignLeft),
     ("Status",     "status",          92, Qt.AlignmentFlag.AlignCenter),
     ("Kategori",   "category",        86, Qt.AlignmentFlag.AlignLeft),
     ("Referens",   "reference",       90, Qt.AlignmentFlag.AlignLeft),
@@ -1494,6 +1494,95 @@ def compute_sek_amount(amount: float, rate: float) -> float:
         return round(float(amount) * float(rate), 2)
     except (TypeError, ValueError):
         return 0.0
+
+
+# (förslag 87) «Hämta dagens kurs»-knapp: hämtar dagens referenskurs
+# från ECB (eurofxref-daily.xml, EUR-bas) och räknar om till SEK per
+# enhet via växelkursen (SEK per EUR ÷ valuta per EUR). Källmärkning
+# + datum i loggen. Kräver internet — misslyckas gracefully (ingen
+# frys, kursfältet sparas orört) och påverkar aldrig manuella kurser.
+_ECB_DAILY_URL = (
+    "https://www.ecb.europa.eu/stats/eur/eurofxref/eurofxref-daily.xml"
+)
+
+
+def fetch_daily_rate(
+    currency: str, *, timeout: float = 8.0, opener=None,
+) -> tuple[bool, float, str, str]:
+    """Hämta dagens ECB-referenskurs för valutan (SEK per enhet).
+
+    Returnerar ``(ok, rate, datum, fel)`` — ``ok`` False vid misslyckad
+    fetch/parse/väntande valuta; ``rate`` är SEK per enhet av
+    ``currency`` (EUR om valutan är EUR), ``datum`` är ECB-datumet.
+    ``opener`` är valbart (testbar injektion av urllib-öppnare)."""
+    cur = str(currency or "").strip().upper()
+    if cur not in ("USD", "EUR"):
+        return False, 0.0, "", f"valutan {cur or '—'} finns inte i rullen"
+    try:
+        import urllib.request
+        import xml.etree.ElementTree as ET
+
+        open_fn = opener or urllib.request.urlopen
+        req = urllib.request.Request(
+            _ECB_DAILY_URL,
+            headers={"User-Agent": "FakturaRäknaren/InvoiceBundle"},
+        )
+        with open_fn(req, timeout=timeout) as resp:
+            payload = resp.read(200_000)
+        root = ET.fromstring(payload)
+        date_str = ""
+        rates: dict[str, float] = {}
+        for cube in root.iter("Cube"):
+            if not date_str and cube.get("time"):
+                date_str = str(cube.get("time"))
+            code = cube.get("currency")
+            val = cube.get("rate")
+            if code and val:
+                try:
+                    rates[code] = float(val)
+                except (TypeError, ValueError):
+                    continue
+        sek_per_eur = rates.get("SEK")
+        if not sek_per_eur or sek_per_eur <= 0:
+            return False, 0.0, "", "ECB-svar saknade SEK-kurs"
+        if cur == "EUR":
+            return True, round(sek_per_eur, 6), date_str, ""
+        per_eur = rates.get(cur)
+        if not per_eur or per_eur <= 0:
+            return False, 0.0, "", f"ECB-svar saknade {cur}-kurs"
+        sek_per_unit = sek_per_eur / per_eur
+        if sek_per_unit <= 0:
+            return False, 0.0, "", "beräkning gav icke-positiv kurs"
+        return True, round(sek_per_unit, 6), date_str, ""
+    except Exception as exc:
+        return False, 0.0, "", str(exc) or "okända fel"
+
+
+def format_currency_cell(invoice: dict) -> str:
+    """(förslag 88) Valuta-kolumnen i fakturalistan.
+
+    Främmande valuta → «100 USD → 1 150 SEK» (originalbeloppet +
+    den omräknade SEK-summan, så omvandlingen syns utan att öppna
+    fakturan). SEK-poster visar bara valutakoden (som förr). Gamla
+    poster utan originalbelopp/kurs visar valutakoden.
+    """
+    cur = str(invoice.get("currency", "") or "").strip().upper()
+    if not cur or cur == "SEK":
+        return cur
+    orig = invoice.get("amount_original")
+    rate = invoice.get("exchange_rate")
+    try:
+        orig_val = float(orig)
+    except (TypeError, ValueError):
+        orig_val = 0.0
+    try:
+        rate_val = float(rate)
+    except (TypeError, ValueError):
+        rate_val = 0.0
+    if orig_val and rate_val > 0:
+        sek = compute_sek_amount(orig_val, rate_val)
+        return f"{fmt_amount(orig_val, cur)} → {fmt_amount(sek, 'SEK')}"
+    return cur
 
 
 def format_rate_sv(rate: float) -> str:
@@ -3293,6 +3382,15 @@ class InvoiceDialog(QDialog):
         rate_layout.setSpacing(10)
         rate_layout.addWidget(self.f_rate, stretch=1)
         rate_layout.addWidget(self._lbl_rate_suffix)
+        # (förslag 87) «Hämta dagens kurs» — hämtar ECB-dagens
+        # referenskurs och fyller fältet (av som standard: button
+        # är dold för SEK; misslyckas gracefully utan frys).
+        self._btn_fetch_rate = QPushButton(tr("invdialog.rate_fetch"))
+        self._btn_fetch_rate.setToolTip(tr("invdialog.rate_fetch_tip"))
+        self._btn_fetch_rate.setMinimumHeight(34)
+        self._btn_fetch_rate.setMaximumWidth(150)
+        self._btn_fetch_rate.clicked.connect(self._fetch_rate_clicked)
+        rate_layout.addWidget(self._btn_fetch_rate)
         self._rate_row = rate_widget
         pf.addRow(tr("invdialog.rate"), rate_widget)
 
@@ -3612,11 +3710,48 @@ class InvoiceDialog(QDialog):
         self._lbl_sek_preview.setVisible(not is_sek)
         self._lbl_amount_suffix.setText("kr" if is_sek else cur)
         self._lbl_rate_suffix.setText(f"SEK per {cur}")
+        btn = getattr(self, "_btn_fetch_rate", None)
+        if btn is not None:
+            btn.setVisible(not is_sek)  # (förslag 87) bara för USD/EUR
         if not is_sek and not self.f_rate.text().strip():
             prefill = self._rate_for(cur)
             if prefill:
                 self.f_rate.setValue(prefill)
         self._update_sek_preview()
+
+    def _fetch_rate_clicked(self) -> None:
+        """(förslag 87) Hämta dagens ECB-kurs för den valda valutan.
+
+        Nollställer ingenting om fetchen misslyckas — kursfältet
+        sparas orört och en varning visas. Lyckat fylls fältet och
+        loggas med källmärkning + datum."""
+        cur = self._currency()
+        try:
+            from ui.invoices_helpers import fetch_daily_rate
+        except Exception:
+            from invoices_helpers import fetch_daily_rate
+        try:
+            ok, rate, date_str, err = fetch_daily_rate(cur)
+        except Exception as exc:
+            ok, rate, date_str, err = False, 0.0, "", str(exc)
+        if ok and rate > 0:
+            self.f_rate.setValue(rate)
+            try:
+                log.info(
+                    "VALUTA: hämtade ECB-kurs %s = %s SEK (datum %s)",
+                    cur, rate, date_str or "okänt",
+                )
+            except Exception:
+                pass
+        else:
+            try:
+                QMessageBox.warning(
+                    self,
+                    tr("invdialog.rate_fetch_title"),
+                    tr("invdialog.rate_fetch_failed", cur=cur, err=err or "okänt"),
+                )
+            except Exception:
+                pass
 
     def _update_sek_preview(self, *_args) -> None:
         """(beskod 70) Live-rad under beloppet:

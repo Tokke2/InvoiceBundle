@@ -1894,12 +1894,14 @@ class TemplatesManagerDialog(QDialog):
     def __init__(
         self, parent: QWidget | None, templates: dict,
         on_delete: Any, on_edit: Any = None, on_create: Any = None,
+        on_selftest: Any = None,
     ) -> None:
         super().__init__(parent)
         self._templates = templates
         self._on_delete = on_delete
         self._on_edit = on_edit
         self._on_create = on_create
+        self._on_selftest = on_selftest
         self.setWindowTitle(tr("tmpl.manager_title"))
         self.setSizeGripEnabled(True)
         if callable(fit_dialog_to_screen):
@@ -1935,8 +1937,27 @@ class TemplatesManagerDialog(QDialog):
         bind_icon(btn_close, "clear", size=14)
         btn_close.clicked.connect(self.accept)
         row.addWidget(btn_close)
+        # (förslag 105) Självtest-knapp — kör leverantörens alla
+        # varianter mot de senaste registrerade fakturorna och flaggar
+        # «läser komplett men fel».
+        if on_selftest is not None:
+            btn_selftest = QPushButton(tr("tmpl.selftest"))
+            btn_selftest.setProperty("accent", True)
+            bind_icon(btn_selftest, "check", size=14, role="on_accent")
+            btn_selftest.clicked.connect(self._run_selftest)
+            row.addWidget(btn_selftest)
         root.addLayout(row)
         self._refresh_list()
+
+    def _run_selftest(self) -> None:
+        """(förslag 105) Kör självtest för den valda leverantören."""
+        name = self._selected_name()
+        if not name or self._on_selftest is None:
+            return
+        try:
+            self._on_selftest(name)
+        except Exception as exc:
+            log.warning("självtest mallvarianter %s: %s", name, exc)
 
     def _selected_name(self) -> str:
         row = self._list.currentRow()
@@ -8187,13 +8208,95 @@ class ScanImportView(QWidget):
             templates.pop(name, None)
             self._save_templates_file()
 
+        def _selftest(supplier: str) -> None:
+            self._run_template_selftest(supplier, templates)
+
         dlg = TemplatesManagerDialog(
             self, templates, _delete,
             on_edit=self._manager_edit_template,
             on_create=self._manager_create_template,
+            on_selftest=_selftest,
         )
         dlg.exec()
         self._refresh_templates_btn()
+
+    def _run_template_selftest(
+        self, supplier: str, templates: dict,
+    ) -> None:
+        """(förslag 105) Självtest för en leverantörs mallvarianter.
+
+        Hämtar de senaste registrerade fakturorna för leverantören,
+        kör alla mallvarianter mot deras text och visar vilka varianter
+        som läser «kompletta men fel» — källan till fastnade osäkra
+        filer (de kan städas i ett svep istället för att mötas som
+        frågor)."""
+        si = _scan_module()
+        try:
+            self._lbl_status.setText(tr("tmpl.selftest_running"))
+        except Exception:
+            pass
+        invoices: list[dict] = []
+        try:
+            if hasattr(self._app, "get_active_invoices"):
+                invoices = list(self._app.get_active_invoices())
+            elif hasattr(self._app, "get_invoices"):
+                invoices = list(self._app.get_invoices())
+        except Exception:
+            invoices = []
+        reports = si.selftest_template_variants(
+            templates, supplier, invoices,
+        )
+        self._show_template_selftest(supplier, reports)
+
+    def _show_template_selftest(
+        self, supplier: str, reports: list[dict],
+    ) -> None:
+        """Visa självtest-resultat i en dialog."""
+        dlg = QDialog(self)
+        dlg.setWindowTitle(tr("tmpl.selftest_title", supplier=supplier))
+        if callable(fit_dialog_to_screen):
+            fit_dialog_to_screen(
+                dlg, 640, 520, minimum_width=380, minimum_height=300,
+            )
+        else:
+            dlg.setMinimumSize(380, 300)
+        root = QVBoxLayout(dlg)
+        if not reports:
+            lbl = QLabel(tr("tmpl.selftest_none"))
+            lbl.setWordWrap(True)
+            root.addWidget(lbl)
+        else:
+            lbl = QLabel(
+                tr("tmpl.selftest_clean", n=len(reports))
+            )
+            root.addWidget(lbl)
+            for rep in reports:
+                head = QLabel(tr(
+                    "tmpl.selftest_mismatch",
+                    n=rep["variant"] + 1,
+                    reads=rep["reads"],
+                    count=len(rep["mismatches"]),
+                ))
+                head.setStyleSheet("font-weight:bold;")
+                root.addWidget(head)
+                for (inv_id, exp_nr, read_nr, exp_amt, read_amt) in (
+                    rep["mismatches"]
+                ):
+                    row = QLabel(tr(
+                        "tmpl.selftest_mismatch_row",
+                        id=inv_id,
+                        exp_nr=exp_nr, exp_amt=exp_amt,
+                        read_nr=read_nr, read_amt=read_amt,
+                    ))
+                    row.setWordWrap(True)
+                    root.addWidget(row)
+        row_btn = QHBoxLayout()
+        btn_close = QPushButton(tr("common.ok"))
+        btn_close.clicked.connect(dlg.accept)
+        row_btn.addStretch(1)
+        row_btn.addWidget(btn_close)
+        root.addLayout(row_btn)
+        dlg.exec()
 
     def _suppliers(self) -> list[dict]:
         try:

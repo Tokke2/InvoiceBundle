@@ -44,7 +44,7 @@ import threading
 import unicodedata
 from contextlib import contextmanager
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 import difflib
 
 log = logging.getLogger("ScanImport")
@@ -4931,6 +4931,117 @@ def _template_has_core_fields(template: dict | None) -> bool:
         and bool(fields.get("invoice_number"))
         and bool(fields.get("total_amount"))
     )
+
+
+# ── (förslag 105) Självtest för mallvarianter ─────────────────────────
+
+
+def selftest_template_variants(
+    templates: dict,
+    supplier: str,
+    invoices: list[dict],
+    text_loader: Callable[[dict], str] | None = None,
+    *,
+    max_invoices: int = 20,
+) -> list[dict]:
+    """Kör LEVERANTÖRENS alla mallvarianter mot de senaste registrerade
+    fakturorna och flaggar varianter som «läser komplett men fel».
+
+    Källan till fastnade osäkra filer (region_ambiguous) är ofta en
+    gammal variant som läser fakturanumret/beloppet till COMPLETTA
+    men WRONGA värden — den bekräftas aldrig av användaren, så filen
+    parkerar om och om igen. Här körs varje variant mot de senaste
+    registrerade fakturorna för leverantören: en variant flaggas när
+    den läser både fakturanummer och belopp (kompletta) men värdena
+    avviker från vad som faktiskt registrerades (fel). Returnerar en
+    lista av rapporter per flaggad variant:
+
+        {"variant": variant_index, "fields": {...}, "reads": n,
+         "mismatches": [(invoice_id, invoice_number, read_nr,
+                         total, read_total)]}
+
+    ``text_loader(row)`` returnerar fakturatexten (ingjes פרטי);
+    utan text laddar funktionen ingen rad."""
+    target = str(supplier or "").strip()
+    if not target or not templates:
+        return []
+    tmpl = find_template(templates, target)
+    if not tmpl:
+        return []
+    variants = template_variants(tmpl)
+    if len(variants) < 2:
+        return []  # en enda variant kan inte vara "gammal variant"
+    rows: list[dict] = []
+    for inv in invoices or []:
+        if not isinstance(inv, dict):
+            continue
+        if str(inv.get("supplier", "") or "").strip() != target:
+            continue
+        rows.append(inv)
+        if len(rows) >= max_invoices:
+            break
+    if not rows:
+        return []
+
+    def _load(row: dict) -> str:
+        if text_loader is not None:
+            try:
+                return str(text_loader(row) or "")
+            except Exception:
+                return ""
+        path = row.get("attachment") or row.get("_path")
+        if not path:
+            return ""
+        try:
+            text, _src = extract_text(Path(str(path)))
+            return text or ""
+        except Exception:
+            return ""
+
+    reports: list[dict] = []
+    for vi, variant in enumerate(variants):
+        reads = 0
+        mismatches: list[tuple] = []
+        for row in rows:
+            text = _load(row)
+            if not text:
+                continue
+            try:
+                found = apply_template(text, variant)
+            except Exception:
+                continue
+            nr_read = str(found.get("invoice_number", "") or "").strip()
+            amt_read = found.get("total_amount")
+            nr_actual = str(row.get("invoice_number", "") or "").strip()
+            amt_actual = row.get("total_amount")
+            if not nr_read and amt_read in (None, "", 0, 0.0):
+                continue  # läser inte ens komplett — annan problemtyp
+            reads += 1
+            # «Läser komplett men fel»: både nummer och belopp present
+            # men skiljer sig från det registrerade.
+            nr_wrong = bool(nr_read) and bool(nr_actual) and nr_read != nr_actual
+            amt_wrong = False
+            try:
+                amt_wrong = (
+                    amt_read is not None and amt_actual is not None
+                    and abs(float(amt_read) - float(amt_actual)) > 0.01
+                )
+            except (TypeError, ValueError):
+                amt_wrong = False
+            if nr_wrong or amt_wrong:
+                mismatches.append((
+                    str(row.get("id", "")),
+                    nr_actual, nr_read,
+                    amt_actual, amt_read,
+                ))
+        if mismatches:
+            reports.append({
+                "variant": vi,
+                "fields": list((variant.get("fields") or {}).keys()),
+                "reads": reads,
+                "mismatches": mismatches,
+            })
+    return reports
 
 
 def template_variants(
