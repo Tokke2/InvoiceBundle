@@ -49,10 +49,16 @@ from PySide6.QtWidgets import (
 
 try:
     from ui.design import (
-        FlowLayout, ICON_HEADER_PX, app_icon_pixmap, header_font,
+        FlowLayout, ICON_HEADER_PX, MARGIN, SPACING,
+        TABLE_CELL_PADDING_COMFORTABLE_PX, TABLE_ROW_HEIGHT_COMFORTABLE,
+        app_icon_pixmap, header_font,
     )
 except Exception:  # pragma: no cover
     ICON_HEADER_PX = 28  # type: ignore[no-redef]
+    MARGIN = 16  # type: ignore[no-redef]
+    SPACING = 10  # type: ignore[no-redef]
+    TABLE_ROW_HEIGHT_COMFORTABLE = 42  # type: ignore[no-redef]
+    TABLE_CELL_PADDING_COMFORTABLE_PX = 7  # type: ignore[no-redef]
     FlowLayout = QHBoxLayout  # type: ignore[misc, assignment]
 
     def app_icon_pixmap(size: int = 28):  # type: ignore[no-redef]
@@ -62,7 +68,10 @@ except Exception:  # pragma: no cover
         return QFont("Segoe UI", 17, QFont.Weight.Bold)
 
 try:
-    from ui.typography import make_mono_font, make_tabular_font, set_item_font
+    from ui.typography import (
+        make_mono_font, make_tabular_font, set_item_font,
+        set_table_default_row_height,
+    )
 except Exception:  # pragma: no cover
     def make_mono_font(size: int = 10, bold: bool = False) -> QFont:  # type: ignore[no-redef]
         f = QFont("Consolas", size)
@@ -76,8 +85,11 @@ except Exception:  # pragma: no cover
             f.setBold(True)
         return f
 
-    def set_item_font(item: Any, font: Any) -> None:  # type: ignore[no-redef]
+    def set_item_font(item: Any, font: Any) -> None:
         item.setFont(font)
+
+    def set_table_default_row_height(table: Any, height: int) -> None:  # type: ignore[no-redef]
+        table.verticalHeader().setDefaultSectionSize(height)
 
 try:
     from ui.icons import attach_search_icon, bind_icon, refresh_bound_icons
@@ -423,8 +435,8 @@ class LogView(QWidget):
 
     def _build_ui(self) -> None:
         root = QVBoxLayout(self)
-        root.setContentsMargins(14, 14, 14, 10)
-        root.setSpacing(8)
+        root.setContentsMargins(MARGIN, MARGIN, MARGIN, MARGIN - 4)
+        root.setSpacing(SPACING)
 
         self._lbl_title = QLabel()
         self._lbl_title.setFont(header_font())
@@ -447,7 +459,7 @@ class LogView(QWidget):
         self._lbl_banner.setWordWrap(True)
         self._lbl_banner.setStyleSheet(
             "background:#4c161b; color:#ffd7d7; border:1px solid #f87171;"
-            " border-radius:8px; padding:7px 12px; font-weight:600;"
+            " border-radius:10px; padding:11px 16px; font-weight:600;"
         )
         self._btn_goto_error = QPushButton()
         self._btn_goto_error.setProperty("danger", "true")
@@ -460,9 +472,9 @@ class LogView(QWidget):
         self._banner_widget.setVisible(False)
         root.addWidget(self._banner_widget)
 
-        # Filterrad
+        # Filterrad (luftig: generös spacing mellan kontroller)
         row1 = QHBoxLayout()
-        row1.setSpacing(8)
+        row1.setSpacing(SPACING)
         self._lbl_level = QLabel()
         row1.addWidget(self._lbl_level)
         self._cmb_level = QComboBox()
@@ -473,7 +485,7 @@ class LogView(QWidget):
         self._cmb_level.currentIndexChanged.connect(self._refresh_table)
         row1.addWidget(self._cmb_level)
         self._search = QLineEdit()
-        self._search.setMinimumWidth(180)
+        self._search.setMinimumWidth(220)
         self._search.setClearButtonEnabled(True)
         attach_search_icon(self._search, size=14)
         self._search.textChanged.connect(self._refresh_table)
@@ -487,7 +499,7 @@ class LogView(QWidget):
         root.addLayout(row1)
 
         # Knapprad (FlowLayout så alla knappar bryter snyggt på smal skärm)
-        row2 = FlowLayout(spacing=6)
+        row2 = FlowLayout(spacing=SPACING)
         self._btn_refresh = QPushButton()
         bind_icon(self._btn_refresh, "refresh", size=14)
         self._btn_refresh.clicked.connect(
@@ -533,12 +545,12 @@ class LogView(QWidget):
                   self._btn_open_dir, self._btn_errors,
                   self._btn_clean_errors,
                   self._btn_export, self._btn_reset):
-            b.setMinimumHeight(34)
+            b.setMinimumHeight(38)
             b.setMinimumWidth(0)
             row2.addWidget(b)
         root.addLayout(row2)
 
-        # Tabell
+        # Tabell (luftig: bekväm radhöjd + cell-padding)
         self._table = QTableWidget(0, 5)
         self._table.setSelectionBehavior(
             QTableWidget.SelectionBehavior.SelectRows
@@ -547,7 +559,7 @@ class LogView(QWidget):
             QTableWidget.EditTrigger.NoEditTriggers
         )
         self._table.verticalHeader().setVisible(False)
-        self._table.verticalHeader().setDefaultSectionSize(34)
+        set_table_default_row_height(self._table, TABLE_ROW_HEIGHT_COMFORTABLE)
         self._table.setAlternatingRowColors(True)
         self._table.setShowGrid(False)
         self._table.setWordWrap(False)
@@ -569,7 +581,7 @@ class LogView(QWidget):
         # Detaljruta (full post + traceback) i justerbar vertikal delare
         self._detail = QPlainTextEdit()
         self._detail.setReadOnly(True)
-        self._detail.setMinimumHeight(72)
+        self._detail.setMinimumHeight(96)
         self._detail.setFont(make_mono_font(10))
 
         self._splitter = QSplitter(Qt.Orientation.Vertical)
@@ -578,12 +590,12 @@ class LogView(QWidget):
         self._splitter.addWidget(self._detail)
         self._splitter.setStretchFactor(0, 3)
         self._splitter.setStretchFactor(1, 1)
-        self._splitter.setSizes([420, 130])
+        self._splitter.setSizes([440, 150])
         root.addWidget(self._splitter, stretch=1)
 
-        row3 = FlowLayout(spacing=10)
+        row3 = FlowLayout(spacing=SPACING)
         self._btn_copy_row = QPushButton()
-        self._btn_copy_row.setMinimumHeight(30)
+        self._btn_copy_row.setMinimumHeight(34)
         bind_icon(self._btn_copy_row, "duplicate", size=14)
         self._btn_copy_row.clicked.connect(self._copy_selected)
         row3.addWidget(self._btn_copy_row)
@@ -668,8 +680,8 @@ class LogView(QWidget):
             if vp < 120:
                 return
             fm = QFontMetrics(make_tabular_font(11))
-            w_time = max(125, fm.horizontalAdvance("11-23 11:19:42") + 22)
-            w_lvl = max(84, fm.horizontalAdvance("CRITICAL") + 24)
+            w_time = max(125, fm.horizontalAdvance("11-23 11:19:42") + 24)
+            w_lvl = max(84, fm.horizontalAdvance("CRITICAL") + 26)
             rem = max(240, vp - w_time - w_lvl)
             w_logger = min(180, max(110, int(rem * 0.20)))
             w_action = min(170, max(100, int(rem * 0.18)))
@@ -1306,12 +1318,12 @@ class LogView(QWidget):
         if self._dark:
             self._lbl_banner.setStyleSheet(
                 "background:#4c161b; color:#ffd7d7; border:1px solid #f87171;"
-                " border-radius:8px; padding:8px 14px; font-weight:600;"
+                " border-radius:10px; padding:11px 16px; font-weight:600;"
             )
         else:
             self._lbl_banner.setStyleSheet(
                 "background:#fde8ea; color:#9f1239; border:1px solid #e11d48;"
-                " border-radius:8px; padding:8px 14px; font-weight:600;"
+                " border-radius:10px; padding:11px 16px; font-weight:600;"
             )
         self._table.setStyleSheet(f"""
             QTableWidget {{
@@ -1333,13 +1345,13 @@ class LogView(QWidget):
                 color            : #ffffff;
                 font-weight      : 700;
                 font-size        : 12px;
-                padding          : 8px 10px;
+                padding          : 9px 12px;
                 border           : none;
                 border-right     : 1px solid rgba(255, 255, 255, 0.18);
                 border-bottom    : 1px solid {border};
             }}
             QTableWidget::item {{
-                padding : 6px 8px;
+                padding : 7px 10px;
                 color   : {text_strong};
             }}
             QTableWidget::item:selected {{
@@ -1349,7 +1361,7 @@ class LogView(QWidget):
         """)
         self._detail.setStyleSheet(
             f"QPlainTextEdit {{ background-color:{input_bg}; color:{text_strong};"
-            f" border:1px solid {border}; border-radius:8px; padding:8px; }}"
+            f" border:1px solid {border}; border-radius:10px; padding:12px; }}"
             f"QPlainTextEdit:focus {{ border:2px solid {accent}; }}"
         )
         self._lbl_info.setStyleSheet(
