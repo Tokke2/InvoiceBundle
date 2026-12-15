@@ -138,8 +138,9 @@ COPYRIGHT_YEAR: int = datetime.date.today().year
 
 #: Kolumner i tolkningstabellen: (rubrik, nyckel, bredd, justering)
 COLUMNS: list[tuple[str, str, int, Any]] = [
+    ("Kryssa",         "_marked",         44, Qt.AlignmentFlag.AlignCenter),
     ("Fil",            "file",           170, Qt.AlignmentFlag.AlignLeft),
-    ("Leverantör",     "supplier",       140, Qt.AlignmentFlag.AlignLeft),
+    ("Leverantör",      "supplier",       140, Qt.AlignmentFlag.AlignLeft),
     ("Fakturanr",      "invoice_number", 100, Qt.AlignmentFlag.AlignLeft),
     ("Datum",          "date",            90, Qt.AlignmentFlag.AlignLeft),
     ("Förfaller",      "due_date",        90, Qt.AlignmentFlag.AlignLeft),
@@ -148,6 +149,10 @@ COLUMNS: list[tuple[str, str, int, Any]] = [
     ("Metod",          "method",         120, Qt.AlignmentFlag.AlignLeft),
     ("Status",         "status",         110, Qt.AlignmentFlag.AlignLeft),
 ]
+
+#: Kolumnindex för kryskolumnen (kolumn 0) — används för att
+#: uppdatera kryssen direkt utan att återiterera COLUMNS.
+MARK_COL = 0
 
 
 #: Radfärger för matchningssäkerhet i importtabellen:
@@ -2615,7 +2620,13 @@ class ScanImportView(QWidget):
         ]
         tbl.clearSelection()
         for i in safe:
+            # Kryssmarkeringen är grunden för bunching: «Kryssa
+            # klara» sätter _marked på de säkra raderna så de är
+            # de som «Skapa fakturor» registrerar. Osäkra rader
+            # kryssas MEDVETET inte.
+            self._rows[i]["_marked"] = True
             tbl.selectRow(i)
+        self._update_marked_status()
         self._update_preview_panel(reset_page=True)
         uncertain_left = sum(
             1 for row in self._rows if row.get("match_uncertain")
@@ -5022,6 +5033,12 @@ class ScanImportView(QWidget):
         # Do not keep a template from the previous, rejected match.
         row.pop("template", None)
         row.pop("template_match", None)
+        # Mät osäkerheten BEFÖR mallläggningen: en rad som redan
+        # var osäker har match_uncertain satt av tidigare
+        # matchförsök. _apply_template_to_row sätter flaggan ÅTER
+        # bara när mallvalet är tvetydigt — det är den nya
+        # osäkerheten som ska bevaras.
+        uncertain_before_template = bool(row.get("match_uncertain"))
         self._apply_template_to_row(row, text)
         # OCR = fakturanummer när leverantören valt det. Bara tomma
         # OCR-fält fylls; en mall eller ett tryckt nummer vinner.
@@ -5075,10 +5092,25 @@ class ScanImportView(QWidget):
             "candidates": candidates, "uncertain": False,
             "reason": "user_choice",
         }
+        # En tvetydig mall märkte raden som osäker direkt innan
+        # _apply_template_to_row (match_uncertain + match_reason).
+        # Bevara den flaggan: raden förblir osäker, registreras inte
+        # automatiskt och informationen från mallvalet visas som
+        # saknad istället för att blekas bort som fullständig.
+        # Endast den NYA osäkerheten från mallläggningen bevaras —
+        # en äldre osäkerhet (som tidigare osäker matchning) rensas
+        # som förut när användaren matchar mot en entydig mall.
+        uncertain_after_template = bool(
+            row.get("match_uncertain")
+        ) and not uncertain_before_template
         for key in (
             "match_uncertain", "match_candidates",
             "match_reason", "match_kind",
         ):
+            if uncertain_after_template and key in (
+                "match_uncertain", "match_reason", "match_kind",
+            ):
+                continue
             row.pop(key, None)
         self._refresh_payment_details(
             row, text=text, supplier_name=chosen
@@ -5095,6 +5127,15 @@ class ScanImportView(QWidget):
         row["status"] = self._compute_status(
             row, bool(text or row.get("_path"))
         )
+        if uncertain_after_template:
+            # Mallvalet var tvetydigt: raden är matchad mot
+            # leverantören men mallinformationen (datum, förfallodatum
+            # etc.) fylldes inte. Statusen visar fortfarande att
+            # information saknas så raden inte registreras direkt.
+            tvet = tr("scan.match_template_ambiguous_note")
+            note = " ".join(
+                filter(None, (note, tvet))
+            ) if note else tvet
         if correction_note:
             return " ".join(filter(None, (correction_note, note)))
         return note
@@ -9044,10 +9085,24 @@ class ScanImportView(QWidget):
             return "secure"
         return ""
 
+    @staticmethod
+    def _sort_key_oldest_first(row: dict) -> tuple[str, str, str]:
+        """Sorteringsnyckel för «äldsta först»: fakturadatum (äldst
+        först), sedan förfallodatum, sedan filnamn. Tomt datum sorteras
+        sist så att okända datum inte träder över de äldsta."""
+        date = str(row.get("date", "") or "").strip()
+        due = str(row.get("due_date", "") or "").strip()
+        fname = str(row.get("file", "") or "").strip().lower()
+        return (date or "9999-99-99", due or "9999-99-99", fname)
+
     def _refresh_table(self) -> None:
         self._populating_table = True
         self._tbl.blockSignals(True)
         try:
+            # Användarkrav: läs in de äldsta fakturorna först —
+            # tabellen sorteras äldsta först (fakturadatum) så att
+            # användaren arbetar från det äldsta och framåt.
+            self._rows.sort(key=self._sort_key_oldest_first)
             self._tbl.setRowCount(len(self._rows))
             for r, row in enumerate(self._rows):
                 self._fill_table_row(r, row)
@@ -9083,6 +9138,26 @@ class ScanImportView(QWidget):
         self._tbl.blockSignals(True)
         try:
             for c, (_lbl, key, _w, align) in enumerate(COLUMNS):
+                if key == "_marked":
+                    # Kryskolumn: en checkbox med row._marked-status.
+                    item = QTableWidgetItem()
+                    item.setFlags(
+                        Qt.ItemFlag.ItemIsEnabled
+                        | Qt.ItemFlag.ItemIsUserCheckable
+                    )
+                    item.setCheckState(
+                        Qt.CheckState.Checked
+                        if row.get("_marked")
+                        else Qt.CheckState.Unchecked
+                    )
+                    item.setTextAlignment(
+                        align | Qt.AlignmentFlag.AlignVCenter
+                    )
+                    item.setToolTip(
+                        tr("scan.mark_tip")
+                    )
+                    self._tbl.setItem(r, c, item)
+                    continue
                 if key == "total_amount":
                     text = _fmt_amount(row.get(key, 0.0))
                 elif key == "status":
@@ -9211,6 +9286,14 @@ class ScanImportView(QWidget):
         if not (0 <= r < len(self._rows)) or not (0 <= c < len(COLUMNS)):
             return
         key = COLUMNS[c][1]
+        if key == "_marked":
+            # Kryssändring: synka radens _marked-flagg direkt.
+            row = self._rows[r]
+            row["_marked"] = bool(
+                item.checkState() == Qt.CheckState.Checked
+            )
+            self._update_marked_status()
+            return
         if key in {"file", "method", "status"}:
             return
         row = self._rows[r]
@@ -9484,6 +9567,33 @@ class ScanImportView(QWidget):
         if not idxs and self._tbl.currentRow() >= 0:
             idxs = [self._tbl.currentRow()]
         return [i for i in idxs if 0 <= i < len(self._rows)]
+
+    def _marked_rows(self) -> list[int]:
+        """Rader kryssmarkerade i kryskolumnen (kolumn 0).
+
+        Användarkrav: markera fakturor med kryssmarkering för att
+        ställa om en bunt till faktura — de kryssmarkerade raderna är
+        de som «Skapa fakturor» registrar (i ordningen äldsta först)."""
+        return [
+            i for i, row in enumerate(self._rows) if row.get("_marked")
+        ]
+
+    def _update_marked_status(self) -> None:
+        """Status om hur många rader som är kryssmarkerade."""
+        n = sum(1 for row in self._rows if row.get("_marked"))
+        if n:
+            self._lbl_status.setText(tr(
+                "scan.marked_status", n=n,
+                total=len(self._rows),
+            ))
+        else:
+            # Avbryt inte statusen om det redan är en scan-sammanfattning
+            # — bara titla om när markering ändras.
+            if getattr(self, "_marked_active", False):
+                self._lbl_status.setText(tr(
+                    "scan.marked_none", total=len(self._rows),
+                ))
+        self._marked_active = bool(n)
 
     def _table_context_menu(self, pos) -> None:
         """Högerklick i granskningstabellen: markera klar/flytta eller hantera raden."""
@@ -10125,8 +10235,13 @@ class ScanImportView(QWidget):
             log.debug("show invoices after import: %s", exc)
 
     def _create_invoices(self) -> None:
-        """Registrerar markerade rader som fakturor (belopp → summan)."""
-        idxs = self._selected_rows()
+        """Registrerar kryssmarkerade rader som fakturor (belopp → summan).
+
+        Användarkrav: markera fakturor med kryssmarkering i import-
+        tabellen för att ställa om en bunt till faktura — «Skapa
+        fakturor» registrar de KRYSSMARKERADE raderna (äldsta först),
+        i fallback den regulara radvalet."""
+        idxs = self._marked_rows() or self._selected_rows()
         if not idxs:
             QMessageBox.information(
                 self, tr("scan.dialog_title"), tr("scan.no_rows_selected")

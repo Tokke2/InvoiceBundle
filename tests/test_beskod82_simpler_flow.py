@@ -144,7 +144,11 @@ def test_mark_safe_selects_only_safe_rows(view_mod):
     view._mark_safe_rows()
     assert view._tbl.cleared == 1
     assert view._tbl.selected == [0, 5]
-    assert statuses and "2" in statuses[0] and "2 osäkra" in statuses[0]
+    # Sista statusen är säkra-radernas (kryssmarkeringsstatusen
+    # ställs först, sedan knappen's egen sammanfattning).
+    assert statuses and "2" in statuses[-1] and "2 osäkra" in statuses[-1]
+    # Kryssmarkeringsstatusen synkroniseras också med knappen.
+    assert any("kryssmarkerade" in s for s in statuses)
 
 
 def test_mark_safe_none_gives_clear_message(view_mod):

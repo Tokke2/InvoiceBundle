@@ -706,8 +706,11 @@ _STRINGS: dict[str, dict[str, str]] = {
     "donate.about_tip": {"sv": "Öppnar about.md med komplett info", "en": "Opens about.md with complete info"},
 
     # ── Skanningsimport (återstående) ─────────────────────────────────
-    "scan.columns": {"sv": "Fil|Leverantör|Fakturanr|Datum|Förfaller|OCR|Belopp|Metod|Status", "en": "File|Supplier|Invoice no.|Date|Due|OCR|Amount|Method|Status"},
+    "scan.columns": {"sv": "Kryssa|Fil|Leverantör|Fakturanr|Datum|Förfaller|OCR|Belopp|Metod|Status", "en": "Tick|File|Supplier|Invoice no.|Date|Due|OCR|Amount|Method|Status"},
     "scan.sum": {"sv": "{n} rad(er)  ·  summa {amount} kr", "en": "{n} row(s)  ·  total {amount} SEK"},
+    "scan.mark_tip": {"sv": "Kryssa i för att markera fakturor — de kryssmarkerade skapas som fakturor när du klickar Skapa.", "en": "Tick to mark invoices — the ticked ones are created as invoices when you click Create."},
+    "scan.marked_status": {"sv": "☑  {n} av {total} rad(er) kryssmarkerade — klicka Skapa för att ställa om till faktura.", "en": "☑  {n} of {total} row(s) ticked — click Create to turn them into invoices."},
+    "scan.marked_none": {"sv": "Inga rader kryssmarkerade ({total} rad(er) i listan).", "en": "No rows ticked ({total} row(s) in the list)."},
     "scan.ready": {"sv": "redo", "en": "ready"},
     "scan.missing": {"sv": "saknas: {fields}", "en": "missing: {fields}"},
     "scan.possible_dup_title": {"sv": "Möjliga dubbletter", "en": "Possible duplicates"},
@@ -790,6 +793,7 @@ _STRINGS: dict[str, dict[str, str]] = {
     "scan.learning_reread": {"sv": "🔄 Efter matchningen lästes {n} andra Import-rader om; {ready} kompletta och säkra gick vidare till registrering. Osäkra/ofullständiga rader ligger kvar i Import.", "en": "🔄 After the match, {n} other Import rows were re-read; {ready} complete and certain rows were sent to registration. Uncertain/incomplete rows remain in Import."},
     "scan.rescan_all": {"sv": "🔄 Allt prövas om mot den nya kunskapen: {n} rader omlästa, {ready} kompletta och säkra gick vidare, {parked} parkerade original tillbaka i Import. Mapparna skannas i bakgrunden.", "en": "🔄 Everything is re-checked against the new knowledge: {n} rows re-read, {ready} complete and certain rows continued, {parked} parked originals returned to Import. The folders are scanned in the background."},
     "scan.match_correction_reset": {"sv": "↩️ Appen hade kopplat fakturan själv till {supplier} — den felaktiga kopplingen är borttagen och kännetecknen som pekade fel är glömda. {supplier} behöver {n} nya egna matchningar (mallar) innan appen kopplar den automatiskt igen.", "en": "↩️ The app had linked this invoice to {supplier} on its own — that incorrect link is removed and the identifiers that pointed wrong are forgotten. {supplier} needs {n} new manual matches (templates) before the app links it automatically again."},
+    "scan.match_template_ambiguous_note": {"sv": "Mallvalet var tvetydigt — datum och övrig mallinformation fylldes inte. Välj en leverantörsmall eller justeramalla så informationen fylls i.", "en": "The template choice was ambiguous — date and other template information were not filled in. Choose a supplier template or adjust the template so the information is filled in."},
     "scan.parked_loading": {"sv": "Läser in parkerade original i Import … {done} av {total} klara (fönstret går att använda under tiden).", "en": "Loading parked originals into Import … {done} of {total} done (the window stays usable meanwhile)."},
     "scan.parked_ask_limit": {"sv": "… och {n} osäkra rader till ligger kvar i Import — matcha dem i tabellen (högerklick → Matcha manuellt) eller välj Pröva om allt när du lärt appen mer.", "en": "… and {n} more uncertain rows remain in Import — match them in the table (right-click → Match manually) or choose Re-check everything once the app has learned more."},
     "scan.rescan_all_action": {"sv": "🔄 Pröva om allt (mallar och inlärning)", "en": "🔄 Re-check everything (templates and learning)"},
