@@ -324,6 +324,7 @@ _STRINGS: dict[str, dict[str, str]] = {
     "update.daily_auto_started": {"sv": "Automatisk uppdatering {tag} körs (00:00-regeln) — appen startar om när den är klar", "en": "Automatic update {tag} running (the 00:00 rule) — the app restarts when done"},
     "update.daily_auto_done": {"sv": "Daglig uppdatering klar — startar om", "en": "Daily update done — restarting"},
     "update.daily_auto_failed": {"sv": "Daglig auto-uppdatering misslyckades — manuell uppdatering erbjuds vid nästa koll", "en": "Daily auto-update failed — a manual update is offered at the next check"},
+    "update.restart_manual_needed": {"sv": "Uppdateringen är installerad — starta om manuellt för att använda den", "en": "The update is installed — restart manually to use it"},
     "invoices.originals_relocated": {"sv": "{n} original återfunna (filen flyttad) och registret uppdaterat — alla original följer med i exporten", "en": "{n} originals relocated (file moved) and the registry updated — all originals are included in the export"},
     "invoices.marked_cap_count": {"sv": "Markerade: {n} av {cap} — avmarkera för att byta urval", "en": "Marked: {n} of {cap} — unmark to change the selection"},
     "invoices.export_check_tip": {"sv": "Kryssa i för att ta med fakturan i exporten", "en": "Tick to include this invoice in the export"},

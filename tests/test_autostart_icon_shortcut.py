@@ -13,7 +13,8 @@ Lösning som prövas här:
   i Autostart-mappen med app_icon.ico som IconLocation — Start-listan
   visar då "Fakturabunten" med appens ikon, inte "Python". Gamla
   Run-registerposter migreras till genvägen. Om en ikonbärande genväg
-  inte kan skapas skrivs ingen Python-post som reserv.
+  inte kan skapas skrivs Run-posten (pythonw + main.pyw) som
+  100%-säker fallback så autostart aldrig nekas helt.
 """
 from __future__ import annotations
 
@@ -226,17 +227,29 @@ def test_enable_prefers_shortcut_and_clears_registry(
     assert mgr.is_enabled() is False
 
 
-def test_enable_refuses_python_registry_fallback_without_shortcut(
+def test_enable_falls_back_to_run_key_without_shortcut(
     monkeypatch, tmp_path
 ):
+    """100%-säkerhet: vid genvägsmisslyckande skrivs Run-posten.
+
+    Användarens krav är att autostart ALDRIG nekas helt — om den
+    ikonbärande genvägen inte kan skapas (behörighets-/Shell-fel)
+    skrivs den klassiska Run-posten (pythonw + main.pyw) i stället.
+    Den rensas vid disable så appen aldrig startar dubbelt.
+    """
     store = _fake_winreg(monkeypatch)
     _appmod, mgr = _win_mgr(monkeypatch, tmp_path)
     monkeypatch.setattr(
         type(mgr), "_write_startup_shortcut", lambda self: False
     )
     store["Fakturabunten"] = '"pythonw.exe" "main.pyw" --minimized'
-    assert mgr.set_enabled(True) is False
-    # Ingen Run-post får lämnas kvar med Python-ikonen.
+    assert mgr.set_enabled(True) is True
+    # Run-posten skrivs (överskriver gammalt värde) som fallback.
+    assert "Fakturabunten" in store
+    assert store["Fakturabunten"] == mgr._app_command()
+    assert mgr.is_enabled() is True
+    # Disable rensar både genväg och Run-post — ingen dubbelstart.
+    assert mgr.set_enabled(False) is True
     assert "Fakturabunten" not in store
     assert not mgr._startup_shortcut_path().exists()
     assert mgr.is_enabled() is False
@@ -403,14 +416,18 @@ def test_all_shortcut_failures_report_real_causes_and_keep_existing_link(
     store["Fakturabunten"] = "legacy Python entry"
     appmod.log.addHandler(caplog.handler)
     try:
-        with caplog.at_level(logging.ERROR, logger="FakturaApp"):
-            assert mgr.set_enabled(True) is False
+        with caplog.at_level(logging.DEBUG, logger="FakturaApp"):
+            # 100%-säkerhet: alla genvägsvägar misslyckas → Run-posten
+            # skrivs som fallback så autostart aldrig nekas helt.
+            assert mgr.set_enabled(True) is True
     finally:
         appmod.log.removeHandler(caplog.handler)
 
-    assert final_link.read_bytes() == b"previous working link"
-    assert "Fakturabunten" not in store  # no Python/Run fallback
-    assert "Befintlig genväg är kvar" in caplog.text
+    assert final_link.read_bytes() == b"previous working link"  # länk bevarad
+    assert "Fakturabunten" in store  # Run-post-fallback skrevs
+    assert store["Fakturabunten"] == mgr._app_command()
+    assert "fallback" in caplog.text.lower()
+    # Verkliga orsaker rapporteras fortfarande i loggen.
     assert "0x80070005" in caplog.text
     assert "PowerShell blocked by policy" in caplog.text
     assert "WSH disabled" in caplog.text

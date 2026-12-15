@@ -3231,6 +3231,16 @@ class MainWindow(QMainWindow):
                         400,
                         lambda: QApplication.instance().quit(),
                     )
+                else:
+                    # 100%-säkerhet: om omstartshjälparen inte kunde
+                    # startas stängs appen ändå och användaren får veta
+                    # att hen måste starta om manuellt — aldrig en
+                    # tyst misslyckande som lämnar gammal version.
+                    self._status(tr("update.restart_manual_needed"))
+                    QTimer.singleShot(
+                        400,
+                        lambda: QApplication.instance().quit(),
+                    )
         except Exception as exc:
             log.warning("_offer_update: %s", exc, exc_info=True)
 
@@ -3252,6 +3262,15 @@ class MainWindow(QMainWindow):
             dlg.exec()
             if getattr(dlg, "restart_requested", False):
                 if schedule_restart(PROJECT_DIR):
+                    QTimer.singleShot(
+                        400,
+                        lambda: QApplication.instance().quit(),
+                    )
+                else:
+                    # 100%-säkerhet: om omstartshjälparen inte kunde
+                    # startas stängs appen ändå och användaren får veta
+                    # att hen måste starta om manuellt.
+                    self._status(tr("update.restart_manual_needed"))
                     QTimer.singleShot(
                         400,
                         lambda: QApplication.instance().quit(),

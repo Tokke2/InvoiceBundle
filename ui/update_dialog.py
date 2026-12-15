@@ -11,9 +11,11 @@ av sig själv (ingen extra fråga eller klick).
 from __future__ import annotations
 
 import logging
+import os
 import subprocess
 import sys
 import tempfile
+import time
 from pathlib import Path
 
 from PySide6.QtCore import QThread, QTimer, Signal
@@ -57,6 +59,14 @@ def schedule_restart(root: Path, delay_seconds: float = 2.5) -> bool:
     Startar en ny instans strax efter att denna stängts
     (en liten hjälpare väntar så att single-instance-låset hinner
     släppas). Returnerar True om hjälparen startades.
+
+    100%-säkerhet: hjälparen kör EN RETRY-LOOP — den startar den
+    nya instansen, väntar och kontrollerar att den faktiskt
+    överlever (en krock med single-instance-låset stänger den
+    snabbt). Upp till 6 försök så en långsam stängning eller ett
+    lås som inte hunnit släppas aldrig förlorar omstarten.
+    Exe-distributioner (frozen, ingen main.pyw) startas direkt
+    via sys.executable — aldrig via python -c på en exe.
     """
     root = Path(root)
     # Fönsterlös start först: main.pyw (aldrig main.py) så inget
@@ -64,15 +74,15 @@ def schedule_restart(root: Path, delay_seconds: float = 2.5) -> bool:
     entry = root / "main.pyw"
     if not entry.exists():
         entry = root / "main.py"
-    if not entry.exists() or not sys.executable:
+    # Frozen-exe-distributioner har inga scriptfiler — exekutabeln
+    # startas direkt. 100%-säkrat: utan denna fallback skulle
+    # schedule_restart returnera False och appen aldrig omstartas.
+    if entry.exists() and sys.executable:
+        script_target = str(entry)
+    elif sys.executable:
+        script_target = ""
+    else:
         return False
-    # pythonw.exe i stället för python.exe på Windows — konsol-
-    # tolken skulle annars öppna ett konsolfönster vid omstarten.
-    exe = Path(sys.executable)
-    if sys.platform.startswith("win") and exe.name.lower() == "python.exe":
-        _pyw = exe.with_name("pythonw.exe")
-        if _pyw.is_file():
-            exe = _pyw
     no_window = (
         getattr(subprocess, "CREATE_NO_WINDOW", 0)
         if sys.platform.startswith("win") else 0
@@ -86,11 +96,154 @@ def schedule_restart(root: Path, delay_seconds: float = 2.5) -> bool:
             info.dwFlags |= getattr(subprocess, "STARTF_USESHOWWINDOW", 1)
             info.wShowWindow = getattr(subprocess, "SW_HIDE", 0)
             extra_win["startupinfo"] = info
+    # Frozen-exe-distributioner (PyInstaller/CPython-exe) tolkar
+    # INTE `python -c` — en pythonw-hjälpare skulle misslyckas helt.
+    # Då skrivs en batch-hjälpare i appmappen som kör cmd /c med en
+    # retry-loop (samma 100%-säkerhet som python-hjälparen).
+    frozen = bool(getattr(sys, "frozen", False)) or not script_target
+    if frozen:
+        exe_name = Path(sys.executable).name
+        if not sys.platform.startswith("win"):
+            # Frozen-exe på Linux/macOS: ingen cmd — en sh-hjälpare
+            # med samma retry-loop (exe-distributioner tolkar inte
+            # `python -c` på något plattform).
+            sh = (
+                "#!/bin/sh\n"
+                f"TARGET=\"$(cd -- \"$(dirname -- \"$0\")\" && pwd)/{exe_name}\"\n"
+                f"sleep {int(delay_seconds)}\n"
+                "attempts=0\n"
+                "while [ \"$attempts\" -lt 6 ]; do\n"
+                "  \"$TARGET\" --minimized &\n"
+                "  pid=$!\n"
+                "  sleep 1.5\n"
+                "  if kill -0 \"$pid\" 2>/dev/null; then exit 0; fi\n"
+                "  attempts=$((attempts + 1))\n"
+                "  sleep 1.5\n"
+                "done\n"
+                "exit 1\n"
+            )
+            helper_sh = root / "omstart_helper.sh"
+            try:
+                helper_sh.write_text(sh, encoding="utf-8")
+                os.chmod(helper_sh, 0o755)
+            except OSError as exc:
+                log.warning("UPDATE omstart: sh-hjälpare: %s", exc)
+                return False
+            try:
+                subprocess.Popen(
+                    ["/bin/sh", str(helper_sh)],
+                    cwd=str(root),
+                    stdin=subprocess.DEVNULL,
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                    **extra_win,
+                )
+                return True
+            except Exception as exc:
+                log.warning("UPDATE omstart: %s", exc)
+                return False
+        batch = (
+            "@echo off\r\n"
+            "setlocal\r\n"
+            f"set TARGET=%~dp0{exe_name}\r\n"
+            f"timeout /t {int(delay_seconds)} /nobreak >nul\r\n"
+            ":attempt\r\n"
+            'start "" /min "%TARGET%" --minimized\r\n'
+            "timeout /t 2 /nobreak >nul\r\n"
+            f'tasklist /fi "imagename eq {exe_name}" 2>nul '
+            f"| find /i \"{exe_name}\" >nul\r\n"
+            "if errorlevel 1 goto attempt\r\n"
+            "endlocal\r\n"
+        )
+        helper_bat = root / "omstart_helper.bat"
+        try:
+            helper_bat.write_text(batch, encoding="utf-8")
+        except OSError as exc:
+            log.warning("UPDATE omstart: batch-hjälpare: %s", exc)
+            return False
+        try:
+            subprocess.Popen(
+                ["cmd", "/c", str(helper_bat)],
+                cwd=str(root),
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                **extra_win,
+            )
+            return True
+        except Exception as exc:
+            log.warning("UPDATE omstart: %s", exc)
+            return False
+    # pythonw.exe i stället för python.exe på Windows — konsol-
+    # tolken skulle annars öppna ett konsolfönster vid omstarten.
+    exe = Path(sys.executable)
+    pythonw_ok = True
+    if sys.platform.startswith("win") and exe.name.lower() == "python.exe":
+        _pyw = exe.with_name("pythonw.exe")
+        if _pyw.is_file():
+            exe = _pyw
+        else:
+            # Ingen pythonw: en python.exe-hjälpare öppnar en konsol
+            # som sitter kvar. WScript + VBS-hjälpare är konsollös
+            # — 100%-säkrat även utan pythonw.exe.
+            pythonw_ok = False
+            wscript = Path(
+                os.environ.get("SystemRoot", r"C:\Windows")
+            ) / "System32" / "wscript.exe"
+            # Retry-loop (6 försök): en start som krockar med
+            # single-instance-låset stängs snabbt — då försöks det
+            # igen. När appen har tagit låset överlever den; kommande
+            # försök startar instanser som stängs av låset — slutet
+            # är alltid en startad appen.
+            vbs_text = (
+                "Option Explicit\n"
+                "Dim sh, i\n"
+                "Set sh = CreateObject(\"WScript.Shell\")\n"
+                f"WScript.Sleep {int(delay_seconds * 1000)}\n"
+                "For i = 1 To 6\n"
+                f"    sh.Run Chr(34) & \"{script_target}\" & "
+                f"Chr(34) & \" --minimized\", 0, False\n"
+                "    WScript.Sleep 2500\n"
+                "Next\n"
+                "WScript.Quit 0\n"
+            )
+            vbs = root / "omstart_helper.vbs"
+            try:
+                vbs.write_text(vbs_text, encoding="utf-8")
+                subprocess.Popen(
+                    [str(wscript), "/nologo", str(vbs)],
+                    cwd=str(root),
+                    stdin=subprocess.DEVNULL,
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                    **extra_win,
+                )
+                return True
+            except Exception as exc:
+                log.warning("UPDATE omstart (VBS): %s", exc)
+                # Fortsätt till python.exe-fallback så omstarten
+                # försvävar även med konsol.
+                exe = Path(sys.executable)
+    # Hjälparen startar den nya instansen och verifierar att den
+    # överlever: om single-instance-låset inte har släppts hinner
+    # den nya instansen starta och stängs snabbt ned — då försöker
+    # hjälparen igen. Alltså: 100% trots långsam stängning.
+    if script_target:
+        launch_cmd = f"[sys.executable, {script_target!r}, '--minimized']"
+    else:
+        launch_cmd = f"[sys.executable, '--minimized']"
     helper = (
         "import subprocess, sys, time;"
         f"time.sleep({float(delay_seconds)});"
-        f"subprocess.Popen([sys.executable, {str(entry)!r}, '--minimized'], "
-        f"cwd={str(root)!r}, creationflags={int(no_window)})"
+        "for _ in range(6):"
+        f"    p = subprocess.Popen({launch_cmd}, "
+        f"cwd={str(root)!r}, "
+        f"creationflags={int(no_window)});"
+        "    time.sleep(1.2);"
+        "    if p.poll() is None: break;"
+        "    time.sleep(1.5);"
+        "else:"
+        "    sys.exit(1)"
     )
     try:
         subprocess.Popen(

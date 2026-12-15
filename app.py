@@ -2089,7 +2089,15 @@ class AutostartManager:
                     # appens egen ikon — ingen pythonw/Python-ikon i
                     # Start-listan. Run-värdet rensas alltid så appen
                     # aldrig startar dubbelt.
-                    if self._write_startup_shortcut():
+                    shortcut_ok = False
+                    try:
+                        shortcut_ok = bool(self._write_startup_shortcut())
+                    except Exception as shortcut_exc:
+                        log.warning(
+                            "Windows autostart: genvägsskapelse felade: %s",
+                            shortcut_exc,
+                        )
+                    if shortcut_ok:
                         try:
                             winreg.DeleteValue(key, self._app_name)
                         except Exception:
@@ -2100,18 +2108,44 @@ class AutostartManager:
                             self._startup_shortcut_path(),
                         )
                         return True
-                    # Windows Run-posten pekar på pythonw.exe och visar
-                    # Python-ikonen. Om .lnk inte kan skapas ska autostart
-                    # nekas i stället för att registrera en Python-post.
+                    # 100%-FALLBACK: om genvägen med appikon inte kan
+                    # skapas (behörighets-/Shell-fel) skrivs den
+                    # klassiska Run-posten (pythonw + main.pyw) i stället
+                    # — autostart nekas ALDRIG helt. Run-posten visar
+                    # Python-ikonen, men funktionen är identisk.
+                    if self._shortcut_last_failure:
+                        log.warning(
+                            "Windows autostart: genvägsskapelse felade "
+                            "(orsak): %s", self._shortcut_last_failure,
+                        )
+                    try:
+                        run_cmd = self._app_command()
+                        try:
+                            winreg.SetValueEx(
+                                key, self._app_name, 0,
+                                winreg.REG_SZ, run_cmd,
+                            )
+                            log.info(
+                                "Windows autostart: fallback till "
+                                "Run-post (genväg kunde inte skapas): %s",
+                                run_cmd,
+                            )
+                            return True
+                        except Exception as reg_exc:
+                            log.error(
+                                "Windows autostart: Run-post kunde inte "
+                                "skrivas: %s", reg_exc,
+                            )
+                    except Exception:
+                        pass
                     try:
                         winreg.DeleteValue(key, self._app_name)
                     except Exception:
                         pass
                     existing = self._startup_shortcut_path().is_file()
                     log.error(
-                        "Windows autostart: genväg med appikon kunde inte "
-                        "skapas eller uppdateras. %s Ingen Python/Run-post "
-                        "skrivs. Orsak: %s",
+                        "Windows autostart: varken genväg eller Run-post "
+                        "kunde skapas. %s Orsak: %s",
                         ("Befintlig genväg är kvar men kan vara föråldrad."
                          if existing else "Autostart kunde inte aktiveras."),
                         self._shortcut_last_failure or "ingen detalj tillgänglig",
