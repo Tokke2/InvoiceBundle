@@ -469,20 +469,39 @@ def test_log_view_copy_all_button_wired(view_mod):
     assert "self._btn_copy_all," in src
 
 
-def test_log_view_copy_all_method_uses_all_entries(view_mod):
-    """_copy_all kopierar ALLA inlägg (ofiltrerat) via
-    format_entries_text — inte bara de visade/filtrerade."""
+def test_log_view_copy_all_method_uses_today_and_unresolved(view_mod):
+    """_copy_all kopierar ENBART dagens loggar + alla kvarvarande ej
+    åtgärdade fel — äldre dagars rena INFO-inlägg ska inte med."""
     import ui.log_view as lv
+    from datetime import datetime
 
     view = object.__new__(lv.LogView)
     copied: list[str] = []
     view._btn_copy_all = object()
+    today = datetime.now().strftime("%Y-%m-%d")
     view._all_entries = [
-        {"ts": "2026-11-25T10:00:00", "level": "INFO",
-         "logger": "X", "action": "", "msg": "hej", "loc": ""},
-        {"ts": "2026-11-25T10:00:01", "level": "ERROR",
-         "logger": "Y", "action": "", "msg": "fel", "loc": ""},
+        # Idag — INFO
+        {"ts": f"{today}T10:00:00", "level": "INFO",
+         "logger": "X", "action": "", "msg": "hej idag", "loc": ""},
+        # Idag — kvarvarande fel
+        {"ts": f"{today}T10:00:01", "level": "ERROR",
+         "logger": "Y", "action": "", "msg": "fel idag", "loc": ""},
+        # Idag — fel som redan rensats (ej kvarvarande)
+        {"ts": f"{today}T09:00:00", "level": "ERROR",
+         "logger": "Y", "action": "", "msg": "rensat fel", "loc": ""},
+        # Förra dagen — INFO (ska inte med)
+        {"ts": "2020-01-01T10:00:00", "level": "INFO",
+         "logger": "Z", "action": "", "msg": "gammalt", "loc": ""},
+        # Förra dagen — fel (kvarvarande? nej: inte idag → ej med)
+        {"ts": "2020-01-01T10:00:01", "level": "ERROR",
+         "logger": "Z", "action": "", "msg": "gammalt fel", "loc": ""},
     ]
+
+    def _fake_cleared():
+        # Simulera att fel innan 10:00:01 på idag har rensats.
+        return f"{today}T09:30:00"
+
+    view._errors_cleared_before = _fake_cleared
 
     def _fake_copy(text, _btn, _key):
         copied.append(text)
@@ -491,9 +510,19 @@ def test_log_view_copy_all_method_uses_all_entries(view_mod):
     view._copy_all()
     assert len(copied) == 1
     text = copied[0]
-    assert "hej" in text and "fel" in text
+    # Dagens loggar med (inklusive dagens rensade fel — det är dagens log)
+    assert "hej idag" in text
+    assert "fel idag" in text
+    assert "rensat fel" in text
+    # Kvarvarande fel presenteras i rubriken
+    assert "kvarvarande fel" in text
+    # Förra dagens inlägg — inga, oavsett nivå
+    assert "gammalt" not in text
+    assert "gammalt fel" not in text
+    # Rubrik med datum
+    assert today in text
 
 
 def test_log_copy_all_i18n_keys():
     from ui.i18n import tr
-    assert tr("log.copy_all") == "📋  Kopiera all logtext"
+    assert tr("log.copy_all") == "📋  Kopiera dagens loggar"

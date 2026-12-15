@@ -1061,7 +1061,7 @@ _STRINGS: dict[str, dict[str, str]] = {
     "log.copy_marked": {"sv": "📋  Kopiera efter markering", "en": "📋  Copy after marker"},
     "log.copy_diag": {"sv": "📋  Kopiera felsökningspaket", "en": "📋  Copy diagnostics"},
     "log.copy_learning": {"sv": "🧠  Kopiera självlärandelogg", "en": "🧠  Copy learning log"},
-    "log.copy_all": {"sv": "📋  Kopiera all logtext", "en": "📋  Copy all log text"},
+    "log.copy_all": {"sv": "📋  Kopiera dagens loggar", "en": "📋  Copy today's logs"},
     "log.open_dir": {"sv": "📁  Öppna loggmapp", "en": "📁  Open log folder"},
     "log.collect_errors": {"sv": "🧰  Samla alla fel", "en": "🧰  Collect all errors"},
     "log.collect_done": {"sv": "🧰  {total} fel samlade ({added} nya) i logs/felsamling.log — alla fel på ett ställe för snabb felsökning", "en": "🧰  {total} errors collected ({added} new) in logs/felsamling.log — every error in one place for quick troubleshooting"},

@@ -900,11 +900,43 @@ class LogView(QWidget):
             self._btn_copy_marked, "log.copied",
         )
 
+    def _entries_today(self) -> list[dict]:
+        """Inlägg från idag — tidsstämplar som börjar med dagens datum."""
+        today = datetime.now().strftime("%Y-%m-%d")
+        return [
+            e for e in self._all_entries
+            if str(e.get("ts", "")).startswith(today)
+        ]
+
+    def _unresolved_errors_today(self) -> list[dict]:
+        """Kvarvarande ej åtgärdade fel (ERROR/CRITICAL) från idag —
+        sedan senaste felrensning är de fortfarande öppna."""
+        today = datetime.now().strftime("%Y-%m-%d")
+        cleared_before = self._errors_cleared_before()
+        out: list[dict] = []
+        for e in self._all_entries:
+            ts = str(e.get("ts", ""))
+            if not ts.startswith(today):
+                continue
+            if LEVEL_ORDER.get(str(e.get("level", "")).upper(), 0) < LEVEL_ORDER["ERROR"]:
+                continue
+            if cleared_before and ts <= cleared_before:
+                continue
+            out.append(e)
+        return out
+
     def _copy_all(self) -> None:
-        """Kopiera ALL text i loggarna — hela innehållet ofiltrerat,
-        redo att klistra in för snabb felsökning."""
+        """Kopiera all text i loggarna för snabb felsökning — endast
+        dagens loggar + alla kvarvarande ej åtgärdade fel."""
+        today_entries = self._entries_today()
+        unresolved = self._unresolved_errors_today()
+        header = (
+            f"═══ Logg för {datetime.now():%Y-%m-%d} ═══\n"
+            f"{len(today_entries)} rader, {len(unresolved)} kvarvarande fel"
+        )
+        text = header + "\n" + format_entries_text(today_entries)
         self._copy_to_clipboard(
-            format_entries_text(self._all_entries),
+            text,
             self._btn_copy_all, "log.copied",
         )
 
