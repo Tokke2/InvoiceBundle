@@ -773,24 +773,40 @@ class InvoiceNumberGuard:
     def check_batch(
         self, invoices: list[dict]
     ) -> tuple[list[dict], list[dict]]:
-        """Delar batchen i (nya, redan-exporterade)."""
+        """Delar batchen i (nya, redan-exporterade).
+
+        (användarrapport) Fakturor WITHOUT fakturanummer har ingen
+        export-nyckel — de klassas alltid som NYA så att de
+        kunna exporteras istället för att utslussas.
+        """
         new_l: list[dict] = []
         done: list[dict] = []
         for inv in invoices:
             nr = str(inv.get("invoice_number", "")).strip()
             sup = str(inv.get("supplier", "")).strip()
-            (done if self.is_already_exported(nr, sup) else new_l).append(inv)
+            if nr and self.is_already_exported(nr, sup):
+                done.append(inv)
+            else:
+                new_l.append(inv)
         return new_l, done
 
     def check_duplicates_in_batch(
         self, invoices: list[dict]
     ) -> list[dict]:
-        """Hittar dubbletter INOM samma batch (samma nr+leverantör)."""
+        """Hittar dubbletter INOM samma batch (samma nr+leverantör).
+
+        (användarrapport) Fakturor utan fakturanummer kan inte
+        vara dubbletter — de jämförs inte alls (NaN != NaN-princip:
+        varje tom-nummer-faktura är unik).
+        """
         seen: dict[str, dict] = {}
         dupes: list[dict] = []
         for inv in invoices:
             nr = str(inv.get("invoice_number", "")).strip()
             sup = str(inv.get("supplier", "")).strip()
+            if not nr:
+                # Tomt nummer = aldrig dubblett.
+                continue
             k = self._key(nr, sup)
             if k in seen:
                 dupes.append(inv)

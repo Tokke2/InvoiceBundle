@@ -3081,6 +3081,10 @@ class InvoiceDialog(QDialog):
         self.f_inv_nr.setToolTip(
             tr("invdialog.number_optional_tip") if optional else ""
         )
+        # (användarrapport) För leverantörer som inte behöver fakturanummer
+        # tas raden helt bort — inte bara etiketten utan ✱.
+        self.f_inv_nr.setVisible(not optional)
+        self._lbl_inv_nr.setVisible(not optional)
 
     def _supplier_allows_missing_number(self) -> bool:
         """(beskod 84) Sant när den valda leverantören flaggats

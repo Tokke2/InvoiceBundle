@@ -346,6 +346,29 @@ def test_compact_sidebar_fits_at_1280x800_without_vertical_clipping(tmp_path):
         app.processEvents()
 
 
+def test_link_credit_button_visible_top_row(tmp_path):
+    """Koppla-kredit-knappen syns som synlig knapp längst upp i actions-panelen,
+    inte bara dold i «Fler åtgärder»-menyn (användarrapport)."""
+    from PySide6.QtWidgets import QPushButton
+
+    app = _qapp()
+    view = _make_view(tmp_path)
+    try:
+        top_btn = getattr(view, "_btn_link_credit_top", None)
+        assert isinstance(top_btn, QPushButton)
+        # Knappen måste ligga i ActionsBar-panelen, längst upp.
+        frame = top_btn.parent()
+        while frame is not None and frame.objectName() != "ActionsBar":
+            frame = frame.parent()
+        assert frame is not None
+        # Övrig rullat — QAction-menyversionen stannar kvar för
+        # bakåtkompatibilitet.
+        assert view._btn_link_credit in set(view._more_actions_menu.actions())
+    finally:
+        view.deleteLater()
+        app.processEvents()
+
+
 def test_quick_filter_chips_preserve_theme_and_retranslate(tmp_path):
     """Chip-klick behåller QSS-tema och nya menyer översätts till engelska."""
     from ui.main_window import THEMES

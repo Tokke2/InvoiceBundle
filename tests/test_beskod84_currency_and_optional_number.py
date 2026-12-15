@@ -363,11 +363,18 @@ def test_label_and_tooltip_follow_supplier_flag(mods):
         "invdialog.invoice_number_optional"
     )
     assert "fakturanummer krävs inte" in view.f_inv_nr.tips[-1]
+    # (användarrapport #3) Radens visible är FALSE för flaggade
+    # leverantörer — fakturanummer-raden tas helt bort:
+    assert view.f_inv_nr.visible is False
+    assert view._lbl_inv_nr.visible is False
     # Leverantör utan flagga → ✱-etiketten tillbaka, ingen ledtext:
     view._supplier_rec = {}
     view._update_invoice_number_required()
     assert view._lbl_inv_nr.texts[-1] == tr("invdialog.invoice_number")
     assert view.f_inv_nr.tips[-1] == ""
+    # …och raden är synlig igen:
+    assert view.f_inv_nr.visible is True
+    assert view._lbl_inv_nr.visible is True
 
 
 def test_allows_missing_number_lookup_fallback(mods):

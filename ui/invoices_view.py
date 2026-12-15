@@ -397,6 +397,10 @@ class InvoicesView(QWidget):
         # ÄR exportvalet, men mängden bor här så markeringen
         # överlever filterbyte och refresh (återappliceras per id).
         self._marked_export_ids: set[str] = set()
+        # (användarrapport #4) Manuellt registrerade fakturor som
+        # exportens per-chunk-arkivering utskopade — arkiveras
+        # bara efter att HELA exporten slutförts utan fel.
+        self._deferred_manual_archive_ids: set[str] = set()
         # (beskod 72) EN över-10-bekräftelse per session räcker.
         self._over_limit_ok: bool = False
         self._page_count_cache: dict[tuple, int] = {}
@@ -732,6 +736,21 @@ class InvoicesView(QWidget):
         self._btn_link_credit.triggered.connect(self._show_link_credit_dialog)
         self._btn_link_credit.setEnabled(False)
 
+        # (användarrapport) Koppla-kredit-knappen var bara dold i
+        # «Fler åtgärder»-menyn och lätt att missa — en synlig knapp
+        # i den översta raden av actions-panelen (langst upp),
+        # på samma sätt som de andra huvudknaparna. Den QAction i
+        # menyn stannar kvar (bakåtkompatibelt + layout-tester).
+        self._btn_link_credit_top = make_btn(
+            tr("credit.link_button"),
+            tr("credit.link_tip"),
+        )
+        bind_icon(self._btn_link_credit_top, "link", size=14)
+        self._btn_link_credit_top.clicked.connect(
+            self._show_link_credit_dialog
+        )
+        self._btn_link_credit_top.setEnabled(False)
+
         self._btn_refresh = QAction(tr("invoices.refresh"), self)
         self._btn_refresh.setToolTip(tr("invoices.refresh_tip"))
         bind_icon(self._btn_refresh, "refresh", size=14)
@@ -772,6 +791,8 @@ class InvoicesView(QWidget):
         act_r0.setSpacing(4)
         act_r0.addWidget(self._btn_add, stretch=3)
         act_r0.addWidget(self._btn_edit, stretch=2)
+        if hasattr(self, "_btn_link_credit_top"):
+            act_r0.addWidget(self._btn_link_credit_top, stretch=2)
 
         act_r1 = QHBoxLayout()
         act_r1.setSpacing(4)
@@ -1297,6 +1318,8 @@ class InvoicesView(QWidget):
                 for r in self._all_data
             )
             self._btn_link_credit.setEnabled(has_credit)
+        if hasattr(self, "_btn_link_credit_top"):
+            self._btn_link_credit_top.setEnabled(has_credit)
 
     def _archive_exported(
         self, chunk: list[dict], payment_date: str = ""
@@ -1305,9 +1328,28 @@ class InvoicesView(QWidget):
         exportens betalningsdatum och flyttas till leverantörens
         fil i data/betalda/ (Historik) — därifrån ser importens
         dubblettskydd dem, så de aldrig registreras igen.
+
+        (användarrapport #4) Manuellt registrerade fakturor arkiveras
+        INTE här per chunk — de skjuts upp till slutet av hela
+        exporten (se _deferred_manual_archive_ids) så att en
+        misslyckad/avbruten export inte arkiverar dem före tid.
+
         Faller tillbaka på app-fasaden om motormetoden saknas.
         Aldrig ett exportfel."""
-        ids = [str(i.get("id", "")) for i in chunk if i.get("id")]
+        ids = [
+            str(i.get("id", ""))
+            for i in chunk
+            if i.get("id") and not i.get("manually_registered")
+        ]
+        deferred = [
+            str(i.get("id", ""))
+            for i in chunk
+            if i.get("id") and i.get("manually_registered")
+        ]
+        if deferred:
+            if not hasattr(self, "_deferred_manual_archive_ids"):
+                self._deferred_manual_archive_ids = set()
+            self._deferred_manual_archive_ids.update(deferred)
         if not ids:
             return 0
         engine = getattr(self._app, "invoices", None)
@@ -1322,6 +1364,45 @@ class InvoicesView(QWidget):
                 log.warning("EXPORT mark_exported_paid: %s", exc)
         count = 0
         for rid in ids:
+            try:
+                self._app.update_invoice(
+                    rid,
+                    {
+                        "status": "Betald",
+                        "payment_date": payment_date,
+                    },
+                )
+                count += 1
+            except Exception:
+                pass
+        return count
+
+    def _archive_exported_by_id(
+        self, ids: list[str], payment_date: str = ""
+    ) -> int:
+        """Arkiverar fakturor identifierade direkt via id-lista
+        (användarrapport #4: de deferrade manuala fakturorna).
+        Säkerställer att posten finns kvar i registret innan
+        flyttan — en post som försvann (borttagen) räknas inte.
+        Aldrig ett exportfel."""
+        valid: list[str] = []
+        for rid in ids:
+            if self._app.invoices.get(str(rid)) is not None:
+                valid.append(str(rid))
+        if not valid:
+            return 0
+        engine = getattr(self._app, "invoices", None)
+        if engine is not None and hasattr(
+            engine, "mark_exported_paid"
+        ):
+            try:
+                return int(
+                    engine.mark_exported_paid(valid, payment_date)
+                )
+            except Exception as exc:
+                log.warning("EXPORT deferred mark_exported_paid: %s", exc)
+        count = 0
+        for rid in valid:
             try:
                 self._app.update_invoice(
                     rid,
@@ -2165,6 +2246,8 @@ class InvoicesView(QWidget):
                 for r in self._selected_invoices()
             )
             self._btn_link_credit.setEnabled(has_credit)
+        if hasattr(self, "_btn_link_credit_top"):
+            self._btn_link_credit_top.setEnabled(has_credit)
         if len(ids) >= 2:
             summary = combine_invoices(self._selected_invoices())
             if summary["earliest_due"]:
@@ -2419,6 +2502,9 @@ class InvoicesView(QWidget):
         if hasattr(self, "_btn_link_credit"):
             self._btn_link_credit.setText(tr("credit.link_button"))
             self._btn_link_credit.setToolTip(tr("credit.link_tip"))
+        if hasattr(self, "_btn_link_credit_top"):
+            self._btn_link_credit_top.setText(tr("credit.link_button"))
+            self._btn_link_credit_top.setToolTip(tr("credit.link_tip"))
         if hasattr(self, "_btn_refresh"):
             self._btn_refresh.setText(tr("invoices.refresh"))
             self._btn_refresh.setToolTip(tr("invoices.refresh_tip"))
@@ -3001,6 +3087,11 @@ class InvoicesView(QWidget):
 
         self._ensure_supplier(data["supplier"])
 
+        # (användarrapport #4) Manuellt registrerade fakturor märks —
+        # de arkiveras INTE automatiskt per exportchunk, utan bara
+        # när hela exporten slutförts utan fel (se _export_invoices).
+        data["manually_registered"] = True
+
         try:
             self._app.add_invoice(data)
             log.info(
@@ -3381,7 +3472,12 @@ class InvoicesView(QWidget):
         )
         if dlg.exec() == QDialog.DialogCode.Accepted:
             try:
-                self._app.add_invoice(dlg.get_data())
+                _dup_data = dlg.get_data()
+                # (användarrapport #4) Dubblett-kopian är också en
+                # manuell registrering — skyddas som andra manuella
+                # fakturor (arkiveras bara vid full export).
+                _dup_data["manually_registered"] = True
+                self._app.add_invoice(_dup_data)
                 self._do_refresh()
                 self._status(f"✅  {tr('invoices.duplicated_status')}")
             except Exception as exc:
@@ -5017,6 +5113,11 @@ class InvoicesView(QWidget):
             )
             return
 
+        # (användarrapport #4) Ny export — rensa ev. kvarvarande
+        # defererade manual-id:n från en tidigare misslyckad export
+        # (de arkiveras bara vid lyckad export, annars stannar de).
+        self._deferred_manual_archive_ids.clear()
+
         # ── Beräkna summor (inkl. delavräknade kreditfakturor) ────────
         settlement = plan_credit_settlement(exportable)
         # Användarkrav (besked 27): när "inkludera original" är valt
@@ -5234,6 +5335,18 @@ class InvoicesView(QWidget):
                     failed_note or tr("invoices.unknown_error"),
                 )
             return
+
+        # ── (användarrapport #4) Arkivera de manuella fakturorna ──
+        # Endast nu — HELA exporten lyckades. Vid misslyckad/avbruten
+        # export stannar de i huvudregistret (Obetald/Betald) så att
+        # användaren kan exportera dem igen istället för att ha
+        # försvunnit i arkivet.
+        if self._deferred_manual_archive_ids:
+            deferred_ids = sorted(self._deferred_manual_archive_ids)
+            archived += self._archive_exported_by_id(
+                deferred_ids, export_pd
+            )
+            self._deferred_manual_archive_ids.clear()
 
         self._do_refresh()
         attach_note = ""
