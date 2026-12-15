@@ -2943,7 +2943,7 @@ def suggest_template_repairs(
                 below = bool(raw)
             if not raw:
                 continue
-            value: Any = float(raw) if field == "total_amount" else raw
+            value: Any = _norm_amount(raw) if field == "total_amount" else raw
             suggestions.append({
                 "field": field,
                 "old_label": old_label,
@@ -2975,7 +2975,7 @@ def template_field_label_candidates(
             below = bool(raw)
         if not raw:
             continue
-        value: Any = float(raw) if field == "total_amount" else raw
+        value: Any = _norm_amount(raw) if field == "total_amount" else raw
         value_key = (
             f"{float(value):.2f}"
             if field == "total_amount"
@@ -3395,7 +3395,7 @@ def _stacked_template_values(
             raw = _extract_below_line(line, kind)
             if raw:
                 cand[field] = (
-                    float(raw) if field == "total_amount" else raw
+                    _norm_amount(raw) if field == "total_amount" else raw
                 )
         if "invoice_number" in cand and len(cand) >= 2:
             for field, value in cand.items():
@@ -3425,7 +3425,11 @@ def apply_template(text: str, template: dict) -> dict[str, Any]:
                 raw = below_raw
         if raw == "":
             continue
-        found[field] = float(raw) if field == "total_amount" else raw
+        # _norm_amount (inte float): belopp med svenska/US-format
+        # ("1 234,56", "71 144,00") tolkar float() inte — en
+        # ValueError skulle spjälka hela apply_template och lämna
+        # raden med ALLA mallinformationen saknad.
+        found[field] = _norm_amount(raw) if field == "total_amount" else raw
     if len(found) < len(fields):
         # Staplat textuttag (rubrikerna för sig, värdena för
         # sig) träffas varken av etikettläsningen eller av
@@ -3517,7 +3521,7 @@ def template_values_from_regions(
         if raw == "":
             continue
         found[field] = (
-            float(raw) if field == "total_amount" else raw
+            _norm_amount(raw) if field == "total_amount" else raw
         )
     return found
 

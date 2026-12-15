@@ -398,3 +398,102 @@ def test_import_mark_i18n_keys():
     assert "5" in none
     note = tr("scan.match_template_ambiguous_note")
     assert "tvetydigt" in note
+
+
+# ── 5: apply_template — svenska belopp skall inte krascha ─────────
+
+
+def _load_scan_import():
+    """Importerar plugins/scan_import.py (inga Qt-beroenden)."""
+    import importlib
+
+    plugins_dir = str(PROJECT_DIR / "plugins")
+    if plugins_dir not in sys.path:
+        sys.path.insert(0, plugins_dir)
+    return importlib.import_module("scan_import")
+
+
+def test_apply_template_swedish_amount_no_crash():
+    """Bugg-fix: belopp med svenska format ("71 144,00 kr") tolkade
+    float() inte och spjälkade hela apply_template — ALLA mall-
+    fält (fakturanummer, datum, belopp) lämnades SAKTA. _norm_amount
+    hanterar svenska/US-format."""
+    si = _load_scan_import()
+    text = (
+        "Testbolaget AB\n"
+        "Faktnr: 916336\n"
+        "Fakturadatum: 2024-05-08\n"
+        "Att betala: 71 144,00 kr\n"
+    )
+    tmpl = {"fields": {
+        "invoice_number": {"label": "Faktnr"},
+        "date": {"label": "Fakturadatum"},
+        "total_amount": {"label": "Att betala"},
+    }}
+    found = si.apply_template(text, tmpl)
+    assert found.get("invoice_number") == "916336"
+    assert found.get("date") == "2024-05-08"
+    assert abs(float(found.get("total_amount")) - 71144.0) < 0.01
+
+
+def test_apply_template_below_label_swedish_amount_no_crash():
+    """Under-rubrikläsning (below) med svenskt belopp — samma
+    skydd gäller."""
+    si = _load_scan_import()
+    text = (
+        "Att betala\n"
+        "71 144,00\n"
+        "Faktnr\n"
+        "916336\n"
+    )
+    tmpl = {"fields": {
+        "invoice_number": {"label": "Faktnr", "below": True},
+        "total_amount": {"label": "Att betala", "below": True},
+    }}
+    found = si.apply_template(text, tmpl)
+    assert found.get("invoice_number") == "916336"
+    assert abs(float(found.get("total_amount")) - 71144.0) < 0.01
+
+
+# ── 6: loggvy — knapp för att kopiera ALL logtext ──────────────────
+
+
+def test_log_view_copy_all_button_wired(view_mod):
+    """Text-lås: knappen för att kopiera all logtext finns i verktygs-
+    raden och är ansluten till _copy_all."""
+    import ui.log_view as lv
+
+    src = Path(lv.__file__).read_text(encoding="utf-8")
+    assert 'self._btn_copy_all.clicked.connect(self._copy_all)' in src
+    assert "self._btn_copy_all.setText(tr(\"log.copy_all\"))" in src
+    assert "self._btn_copy_all," in src
+
+
+def test_log_view_copy_all_method_uses_all_entries(view_mod):
+    """_copy_all kopierar ALLA inlägg (ofiltrerat) via
+    format_entries_text — inte bara de visade/filtrerade."""
+    import ui.log_view as lv
+
+    view = object.__new__(lv.LogView)
+    copied: list[str] = []
+    view._btn_copy_all = object()
+    view._all_entries = [
+        {"ts": "2026-11-25T10:00:00", "level": "INFO",
+         "logger": "X", "action": "", "msg": "hej", "loc": ""},
+        {"ts": "2026-11-25T10:00:01", "level": "ERROR",
+         "logger": "Y", "action": "", "msg": "fel", "loc": ""},
+    ]
+
+    def _fake_copy(text, _btn, _key):
+        copied.append(text)
+
+    view._copy_to_clipboard = _fake_copy
+    view._copy_all()
+    assert len(copied) == 1
+    text = copied[0]
+    assert "hej" in text and "fel" in text
+
+
+def test_log_copy_all_i18n_keys():
+    from ui.i18n import tr
+    assert tr("log.copy_all") == "📋  Kopiera all logtext"

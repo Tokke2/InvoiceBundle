@@ -509,6 +509,9 @@ class LogView(QWidget):
         self._btn_copy_learning = QPushButton()
         bind_icon(self._btn_copy_learning, "learn", size=14)
         self._btn_copy_learning.clicked.connect(self._copy_learning_log)
+        self._btn_copy_all = QPushButton()
+        bind_icon(self._btn_copy_all, "duplicate", size=14)
+        self._btn_copy_all.clicked.connect(self._copy_all)
         self._btn_open_dir = QPushButton()
         bind_icon(self._btn_open_dir, "folder", size=14)
         self._btn_open_dir.clicked.connect(self._open_log_dir)
@@ -526,7 +529,7 @@ class LogView(QWidget):
         self._btn_reset.clicked.connect(self._reset_filters)
         for b in (self._btn_refresh, self._btn_pause, self._btn_mark,
                   self._btn_copy_marked, self._btn_copy_diag,
-                  self._btn_copy_learning,
+                  self._btn_copy_learning, self._btn_copy_all,
                   self._btn_open_dir, self._btn_errors,
                   self._btn_clean_errors,
                   self._btn_export, self._btn_reset):
@@ -895,6 +898,14 @@ class LogView(QWidget):
         self._copy_to_clipboard(
             format_entries_text(self._entries_after_marker()),
             self._btn_copy_marked, "log.copied",
+        )
+
+    def _copy_all(self) -> None:
+        """Kopiera ALL text i loggarna — hela innehållet ofiltrerat,
+        redo att klistra in för snabb felsökning."""
+        self._copy_to_clipboard(
+            format_entries_text(self._all_entries),
+            self._btn_copy_all, "log.copied",
         )
 
     def _diagnostics_meta(self) -> dict[str, Any]:
@@ -1342,6 +1353,7 @@ class LogView(QWidget):
         self._btn_copy_marked.setText(tr("log.copy_marked"))
         self._btn_copy_diag.setText(tr("log.copy_diag"))
         self._btn_copy_learning.setText(tr("log.copy_learning"))
+        self._btn_copy_all.setText(tr("log.copy_all"))
         self._btn_open_dir.setText(tr("log.open_dir"))
         self._btn_errors.setText(tr("log.collect_errors"))
         self._btn_clean_errors.setText(tr("log.clean_resolved_btn"))
