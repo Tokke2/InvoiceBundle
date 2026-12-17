@@ -2793,6 +2793,10 @@ class ScanImportView(QWidget):
                     item.setCheckState(Qt.CheckState.Unchecked)
         finally:
             tbl.blockSignals(False)
+        # Lär appen av de skippade raderna: de identifierare som fanns
+        # på fakturorna sparas som skip-regler så framtida fakturor
+        # med samma kännetecken kan auto-skippas. (beskod 82)
+        self._learn_from_skipped_rows(idxs)
         self._update_marked_status()
         self._refresh_table()
         n = len(idxs)
@@ -2804,6 +2808,44 @@ class ScanImportView(QWidget):
             "hoppa över",
             n,
         )
+
+    def _learn_from_skipped_rows(self, idxs: list[int]) -> None:
+        """Sparar skip-regler för de markerade raderna i match_memory."""
+        try:
+            si = _scan_module()
+            learning = self._get_match_learning()
+            learned: list[str] = []
+            for i in idxs:
+                row = self._rows[i]
+                if not isinstance(row, dict):
+                    continue
+                supplier = str(row.get("supplier", "") or "").strip()
+                if not supplier:
+                    # Använd match_learning för att hitta leverantören
+                    # från filens text (om appen redan gissar).
+                    _p = str(row.get("_path", "") or "")
+                    _text = str(row.get("_text", "") or "")
+                    _cands = si.learned_supplier_candidates(
+                        _text, learning
+                    )
+                    if _cands:
+                        supplier = _cands[0]
+                if not supplier:
+                    continue
+                text = str(row.get("_text", "") or "")
+                path = str(row.get("_path", "") or "")
+                si.record_skip_learning(
+                    learning, supplier, text=text, path=path,
+                )
+                learned.append(supplier)
+            if learned:
+                self._save_match_learning()
+                log.info(
+                    "SCAN_IMPORT: lärde sig skip-regler för %d leverantör(er): %s",
+                    len(learned), ", ".join(sorted(set(learned))),
+                )
+        except Exception as exc:
+            log.warning("lärnde av skippade rader: %s", exc)
 
     def _scan_by_invoice_number(self) -> None:
         """Scanna igenom fakturorna i tabellen efter fakturanummret.
@@ -4745,6 +4787,41 @@ class ScanImportView(QWidget):
         """
         text = str(row.get("_text", "") or "")
         inv_nr = str(row.get("invoice_number", "") or "").strip()
+        # Användarkrav (besked 82): «lär sig av skippade» — om texten
+        # innehåller ett kännetecken (org.nr/bankgiro/plusgiro/IBAN) som
+        # användaren markrad för att SKIPPAS hos en leverantör, auto-märk
+        # raden som skippad så den registreras aldrig och matchningsfrågan
+        # behövs inte. (Applicera DÅTT på raden som redan har en leverantör
+        # tagen, annars vänta till frågan.)
+        try:
+            _si_for_skip = _scan_module()
+            _skip_learning = self._get_match_learning()
+            _skip_suppliers = _si_for_skip.skip_learning_matches(
+                text, _skip_learning
+            )
+            if _skip_suppliers:
+                _name = _skip_suppliers[0]
+                row["supplier"] = _name
+                row["_skip"] = True
+                row["_marked"] = False
+                row["template_match"] = {
+                    "status": "skipped", "supplier": _name,
+                    "reason": "learned_skip_rule",
+                }
+                row.pop("match_uncertain", None)
+                row.pop("match_kind", None)
+                row.pop("match_reason", None)
+                row["saved_template_resolved"] = True
+                log.info(
+                    "SCAN_IMPORT: rad auto-skippad via lärande skip-regel "
+                    "(%s)", _name,
+                )
+                self._lbl_status.setText(tr(
+                    "scan.auto_skip_learned_status", supplier=_name,
+                ))
+                return True
+        except Exception as _skip_exc:
+            log.warning("skip-regel check: %s", _skip_exc)
         try:
             want = abs(float(row.get("total_amount") or 0))
         except (TypeError, ValueError):

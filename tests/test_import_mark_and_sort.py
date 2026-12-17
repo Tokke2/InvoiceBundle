@@ -404,6 +404,8 @@ def test_import_mark_i18n_keys():
     assert "5" in none
     note = tr("scan.match_template_ambiguous_note")
     assert "tvetydigt" in note
+    auto_skip = tr("scan.auto_skip_learned_status", supplier="Bilrutan AB")
+    assert "Bilrutan AB" in auto_skip and "skip" in auto_skip.lower()
 
 
 # ── 5: apply_template — svenska belopp skall inte krascha ─────────
@@ -713,3 +715,125 @@ def test_new_top_tools_buttons_wired(view_mod):
     assert "skippas" in tr("scan.skip_selected_btn") or \
         "skip" in tr("scan.skip_selected_btn").lower()
     assert "Scanna" in tr("scan.scan_invoice_number_btn")
+
+
+# ── «Markera för att skippa — appen ska lära sig» ─────────────────
+
+
+def test_record_skip_learning_stores_identifiers():
+    """record_skip_learning sparar identifier-kännetecken i learning."""
+    import scan_import as si
+
+    learning = {}
+    si.record_skip_learning(
+        learning, "Bilrutan AB",
+        text="Momsreg.nr SE556824-5806-01  Bankgiro: 123-4567  Belopp 1500",
+        path="faktura.pdf",
+    )
+    entry = learning["Bilrutan AB"]
+    assert entry["skipped_count"] == 1
+    assert "5568245806" in entry["skipped"]["org"]
+    assert "1234567" in entry["skipped"]["bg"]
+
+
+def test_skip_learning_matches_returns_supplier():
+    """En skip-regel matchar framtida fakturor med samma kännetecken."""
+    import scan_import as si
+
+    learning = {}
+    si.record_skip_learning(
+        learning, "Bilrutan AB",
+        text="Momsreg.nr SE556824-5806-01  Belopp 1500",
+    )
+    got = si.skip_learning_matches(
+        "Momsreg.nr SE556824-5806-01  Belopp 2000", learning
+    )
+    assert got == ["Bilrutan AB"]
+
+
+def test_skip_learning_ambiguous_identifier_not_matched():
+    """Samma kännetecken hos flera leverantörer matchar aldrig."""
+    import scan_import as si
+
+    learning = {}
+    si.record_skip_learning(
+        learning, "A AB", text="Momsreg.nr SE556824-5806-01",
+    )
+    si.record_skip_learning(
+        learning, "B AB", text="Momsreg.nr SE556824-5806-01",
+    )
+    got = si.skip_learning_matches(
+        "Momsreg.nr SE556824-5806-01", learning
+    )
+    assert got == []
+
+
+def test_learn_from_skipped_rows_saves_learning(view_mod, monkeypatch):
+    """_learn_from_skipped_rows sparar skip-regler för de markerade."""
+    sview = view_mod
+    view, _ = _bare_view(sview)
+    saved = {}
+
+    class _Si:
+        def learned_supplier_candidates(self, text, learning):
+            return ["Bilrutan AB"]
+
+        def record_skip_learning(self, learning, supplier, *, text="",
+                                 path=""):
+            learning.setdefault(supplier, {})
+            entry = learning[supplier]
+            entry["skipped_count"] = int(
+                entry.get("skipped_count", 0) or 0
+            ) + 1
+
+    monkeypatch.setattr(sview, "_scan_module", lambda: _Si())
+    view._rows = [
+        _row(_path="a.pdf", _text="Organisation 5566778890", supplier=""),
+        _row(_path="b.pdf", _text="Organisation 1122334455", supplier=""),
+    ]
+    view._get_match_learning = lambda: saved
+    view._save_match_learning = lambda: saved.update({"_saved": True})
+
+    view._learn_from_skipped_rows([0, 1])
+    assert saved.get("_saved") is True
+    assert "Bilrutan AB" in saved
+
+
+def test_try_match_saved_templates_auto_skips_learned(view_mod, monkeypatch):
+    """En rad med ett skip-kännetecken auto-skippas utan matchningsfrågan."""
+    sview = view_mod
+    view, _ = _bare_view(sview)
+
+    class _Si:
+        def skip_learning_matches(self, text, learning):
+            if "5566778890" in text:
+                return ["Bilrutan AB"]
+            return []
+
+    monkeypatch.setattr(sview, "_scan_module", lambda: _Si())
+    view._rows = [_row(_text="Organisation 5566778890  Belopp 1500")]
+    row = view._rows[0]
+    view._get_match_learning = lambda: {}
+
+    assert view._try_match_saved_templates(row) is True
+    assert row.get("_skip") is True
+    assert row.get("supplier") == "Bilrutan AB"
+
+
+def test_try_match_saved_templates_no_skip_rule_returns_false(
+    view_mod, monkeypatch
+):
+    """Utan skip-regel fortsätter normal match-logik (False)."""
+    sview = view_mod
+    view, _ = _bare_view(sview)
+
+    class _Si:
+        def skip_learning_matches(self, text, learning):
+            return []
+
+    monkeypatch.setattr(sview, "_scan_module", lambda: _Si())
+    view._get_match_learning = lambda: {}
+    view._get_templates = lambda: {}
+    view._suppliers = lambda: []
+    row = _row(_text="Organisation 9988776655  Belopp 1500")
+    assert view._try_match_saved_templates(row) is False

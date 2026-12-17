@@ -6440,6 +6440,103 @@ def learned_supplier_candidates(
     return out
 
 
+def record_skip_learning(
+    learning: dict, supplier: str, *, text: str = "",
+    path: str = "",
+) -> dict:
+    """Noterar att användaren markrade en faktura för att SKIPPAS.
+
+    Skapa en explicit «skip-regel»: de identifierare (org.nr, bankgiro,
+    plusgiro, IBAN) som fanns på den skippade fakturan sparas under
+    leverantören så att framtida fakturor med samma kännetecken
+    identifieras och kan auto-skippas (eller märkas som «ska
+    skippas»). Enda författaren är användarens egna val — appen
+    noterar aldrig automatiska träffar som «inlärda».
+    """
+    name = str(supplier or "").strip()
+    if not name:
+        return {}
+    if learning is None:
+        learning = {}
+    key = name
+    if key not in learning:
+        for existing in learning:
+            if _names_match(name, str(existing)):
+                key = str(existing)
+                break
+    entry = learning.get(key)
+    if not isinstance(entry, dict):
+        entry = {}
+        learning[key] = entry
+    skips = entry.setdefault("skipped", {})
+    if not isinstance(skips, dict):
+        skips = {}
+        entry["skipped"] = skips
+    if text:
+        ids = _invoice_identifiers(text)
+        for kind, values in ids.items():
+            bucket = skips.setdefault(kind, {})
+            if not isinstance(bucket, dict):
+                bucket = {}
+                skips[kind] = bucket
+            for value in values:
+                bucket[value] = int(bucket.get(value, 0) or 0) + 1
+    try:
+        entry["skipped_count"] = int(entry.get("skipped_count", 0) or 0) + 1
+    except (TypeError, ValueError):
+        entry["skipped_count"] = 1
+    entry["last_skipped"] = datetime.datetime.now().isoformat(
+        timespec="seconds"
+    )
+    if path:
+        try:
+            entry.setdefault("skipped_paths", []).append(path)
+        except Exception:
+            pass
+    return entry
+
+
+def skip_learning_matches(
+    text: str, learning: dict | None
+) -> list[str]:
+    """Leverantörer appen LÄRT SIG SKIPPA via en skip-regel.
+
+    Returnerar leverantörsnamnet om fakturan-texten innehåller ett
+    kännetecken (org.nr/bankgiro/plusgiro/IBAN) som användaren
+    markrad för att skippa hos just den leverantören. Ej förorenat:
+    samma kännetecken hos flera leverantörer matchar aldrig.
+    """
+    if not learning or not text:
+        return []
+    ids = _invoice_identifiers(text)
+    if not any(ids.values()):
+        return []
+    owners: dict[tuple[str, str], set[str]] = {}
+    for name, entry in learning.items():
+        if not isinstance(entry, dict):
+            continue
+        skips = entry.get("skipped", {}) or {}
+        if not isinstance(skips, dict):
+            continue
+        for kind, bucket in skips.items():
+            if not isinstance(bucket, dict):
+                continue
+            for value in bucket:
+                owners.setdefault(
+                    (str(kind), str(value)), set()
+                ).add(str(name))
+    out: list[str] = []
+    for kind, values in ids.items():
+        for value in sorted(values):
+            names = owners.get((kind, value), set())
+            if len(names) != 1:
+                continue  # okänt eller förorenat kännetecken
+            name = next(iter(names))
+            if name not in out:
+                out.append(name)
+    return out
+
+
 def learned_supplier_logo(
     learning: dict | None, supplier: str, signature: str
 ) -> bool:
