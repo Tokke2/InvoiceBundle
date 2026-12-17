@@ -54,6 +54,7 @@ RELEASE_FILES: tuple[str, ...] = (
     "plugins/advanced_logger.py",
     "plugins/error_collect.py",
     "plugins/import_recovery.py",
+    "plugins/github_pdf.py",
     "ui/drive_remap.py",
     "ui/yearly_report.py",
     "plugins/learning_logger.py",
