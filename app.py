@@ -239,6 +239,18 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     # Plugins som avaktiverats efter 3 krascher (återställs via
     # Inställningar-fliken eller manuellt i filen).
     "disabled_plugins": [],
+    # ── GitHub PDF-uppladdning ─────────────────────────────────────
+    # Ladda upp faktura-PDF:er till GitHub. Target-repo anges som
+    # "owner/repo" (blank → auto-detekter via `gh repo view`).
+    "github_repo": "",
+    # Personlig access-token för GitHub REST API (fallback när gh
+    # CLI inte är tillgängligt). Lagras i settings.json — maskeras
+    # i Inställningar-UI. Tom = beroende av gh CLI.
+    "github_token": "",
+    # Undermapp i repot som PDF:er laddas upp till.
+    "github_pdf_subdir": "invoices",
+    # Rensa de lokala PDF:erna efter att de laddats upp till GitHub.
+    "github_pdf_cleanup_local": True,
 }
 
 #: Aktuell schema-version för settings.json.

@@ -44,6 +44,7 @@ from PySide6.QtWidgets import (
     QMessageBox, QScrollArea, QFrame, QPushButton, QDialog, QTextEdit, QGroupBox,
     QTableWidget, QTableWidgetItem, QKeySequenceEdit, QComboBox,
     QHeaderView, QAbstractItemView, QSizePolicy, QLineEdit,
+    QCheckBox, QGridLayout,
 )
 from PySide6.QtGui import (
     QActionGroup,
@@ -4898,6 +4899,68 @@ class MainWindow(QMainWindow):
         v_rates.addWidget(lbl_rates_hint)
         root.addWidget(box_rates)
 
+        # ── GitHub PDF-uppladdning (beskod 83) ──────────────────────
+        box_gh = QGroupBox(tr("settings.github_pdf"))
+        v_gh = QVBoxLayout(box_gh)
+        v_gh.setSpacing(8)
+        gh_grid = QGridLayout()
+        gh_grid.setSpacing(8)
+        self._edit_gh_repo = QLineEdit()
+        self._edit_gh_repo.setFont(make_tabular_font(12, True))
+        self._edit_gh_repo.setMinimumHeight(36)
+        self._edit_gh_repo.setPlaceholderText(tr("settings.github_repo"))
+        self._edit_gh_token = QLineEdit()
+        self._edit_gh_token.setFont(make_tabular_font(12))
+        self._edit_gh_token.setMinimumHeight(36)
+        self._edit_gh_token.setEchoMode(
+            QLineEdit.EchoMode.Password
+        )
+        self._edit_gh_token.setPlaceholderText(tr("settings.github_token"))
+        self._edit_gh_subdir = QLineEdit()
+        self._edit_gh_subdir.setFont(make_tabular_font(12))
+        self._edit_gh_subdir.setMinimumHeight(36)
+        self._edit_gh_subdir.setMaximumWidth(160)
+        lbl_repo = QLabel(tr("settings.github_repo"))
+        lbl_token = QLabel(tr("settings.github_token"))
+        lbl_subdir = QLabel(tr("settings.github_subdir"))
+        gh_grid.addWidget(lbl_repo, 0, 0)
+        gh_grid.addWidget(self._edit_gh_repo, 0, 1)
+        gh_grid.addWidget(lbl_token, 1, 0)
+        gh_grid.addWidget(self._edit_gh_token, 1, 1)
+        gh_grid.addWidget(lbl_subdir, 2, 0)
+        gh_grid.addWidget(self._edit_gh_subdir, 2, 1)
+        v_gh.addLayout(gh_grid)
+        try:
+            self._edit_gh_repo.setText(
+                str(self._settings.get("github_repo", "") or "")
+            )
+            self._edit_gh_token.setText(
+                str(self._settings.get("github_token", "") or "")
+            )
+            self._edit_gh_subdir.setText(
+                str(self._settings.get("github_pdf_subdir", "invoices")
+                    or "invoices")
+            )
+        except Exception:
+            pass
+        self._chk_gh_cleanup = QCheckBox(
+            tr("settings.github_cleanup_local")
+        )
+        self._chk_gh_cleanup.setChecked(
+            bool(self._settings.get("github_pdf_cleanup_local", True))
+        )
+        v_gh.addWidget(self._chk_gh_cleanup)
+        lbl_gh_hint = QLabel(tr("settings.github_token_hint"))
+        lbl_gh_hint.setWordWrap(True)
+        lbl_gh_hint.setProperty("muted", True)
+        lbl_gh_hint.setStyleSheet("background:transparent;")
+        v_gh.addWidget(lbl_gh_hint)
+        btn_gh_save = QPushButton(tr("settings.rates_save"))
+        btn_gh_save.setMinimumHeight(36)
+        bind_icon(btn_gh_save, "check", size=14, theme=cur_theme)
+        btn_gh_save.clicked.connect(self._save_github_pdf_settings)
+        v_gh.addWidget(btn_gh_save)
+        root.addWidget(box_gh)
 
         # ── Kortkommandon ─────────────────────────────────────────────
         box_keys = QGroupBox(tr("settings.shortcuts"))
@@ -5058,6 +5121,32 @@ class MainWindow(QMainWindow):
             "SETTINGS: standardkurser sparade (USD=%s EUR=%s)",
             self._edit_rate_usd.text(),
             self._edit_rate_eur.text() or "—",
+        )
+
+    def _save_github_pdf_settings(self) -> None:
+        """(beskod 83) Sparar GitHub PDF-uppladdnings-inställningarna."""
+        try:
+            repo = str(self._edit_gh_repo.text() or "").strip()
+            token = str(self._edit_gh_token.text() or "").strip()
+            subdir = str(self._edit_gh_subdir.text() or "").strip()
+            cleanup = bool(self._chk_gh_cleanup.isChecked())
+        except Exception as exc:
+            QMessageBox.warning(
+                self, tr("settings.github_pdf"),
+                tr("settings.rates_save_failed"),
+            )
+            log.warning("github pdf settings: %s", exc)
+            return
+        self._settings.set("github_repo", repo)
+        self._settings.set("github_token", token)
+        self._settings.set("github_pdf_subdir", subdir or "invoices")
+        self._settings.set("github_pdf_cleanup_local", cleanup)
+        msg = tr("settings.rates_saved")
+        self.set_status(msg, 6000) if hasattr(self, "set_status") else None
+        log.info(
+            "SETTINGS: GitHub PDF-uppladdning sparade (repo=%s, "
+            "subdir=%s, cleanup=%s)",
+            repo or "(auto)", subdir or "invoices", cleanup,
         )
 
     def _font_size_changed(self, index: int) -> None:

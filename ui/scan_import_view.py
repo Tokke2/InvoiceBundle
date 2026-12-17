@@ -2351,6 +2351,14 @@ class ScanImportView(QWidget):
         bind_icon(btn_scan_nr, "search", size=14)
         btn_scan_nr.clicked.connect(self._scan_by_invoice_number)
         top_tools.addWidget(btn_scan_nr)
+        # Ladda upp utvalda faktura-PDF:er till GitHub (och rensa lokalt
+        # om inställningen är på). (beskod 83)
+        btn_upload = QPushButton(tr("scan.upload_github_btn"))
+        self._btn_upload_github = btn_upload
+        bind_icon(btn_upload, "send", size=14)
+        btn_upload.setToolTip(tr("scan.upload_github_tip"))
+        btn_upload.clicked.connect(self._upload_selected_to_github)
+        top_tools.addWidget(btn_upload)
         br.addLayout(top_tools)
 
         preview_top = QHBoxLayout()
@@ -2901,6 +2909,89 @@ class ScanImportView(QWidget):
             "matchade och markerade",
             raw, len(matched),
         )
+
+    def _app_setting(self, key: str, default: Any = None) -> Any:
+        """Läser en inställning från appen (settings.json)."""
+        getter = getattr(self._app, "get_setting", None)
+        if callable(getter):
+            try:
+                return getter(key, default)
+            except Exception:
+                pass
+        if hasattr(self._app, "settings"):
+            try:
+                return self._app.settings.get(key, default)
+            except Exception:
+                return default
+        return default
+
+    def _upload_selected_to_github(self) -> None:
+        """Ladda upp de utvalda radernas PDF:er till GitHub.
+
+        Användarkrav (besked 83): bilder/PDF:er man tar laddas upp till
+        GitHub så de finns sparade och kan kollas — och de lokala
+        PDF:erna rensas efter att de laddats upp (om inställningen är
+        på). Går i en bakgrundstråd så UI:et fryser inte.
+        """
+        try:
+            import plugins.github_pdf as ghpdf
+        except Exception as exc:
+            log.warning("github_pdf-modulen kunde inte importeras: %s", exc)
+            self._lbl_status.setText(tr("scan.upload_github_failed",
+                                        ok=0, total=0, failed=0))
+            return
+        idxs = self._selected_rows()
+        if not idxs:
+            self._lbl_status.setText(tr("scan.upload_github_none"))
+            return
+        # Hämta inställningar.
+        repo = self._app_setting("github_repo", "")
+        token = self._app_setting("github_token", "")
+        subdir = self._app_setting("github_pdf_subdir", "invoices") or "invoices"
+        cleanup = bool(self._app_setting("github_pdf_cleanup_local", True))
+        repo = ghpdf.resolve_repo(
+            repo, cwd=str(Path(__file__).resolve().parent.parent),
+        )
+        if not repo:
+            self._lbl_status.setText(tr("scan.upload_github_no_repo"))
+            return
+        # Samla upp filer från de utvalda raderna.
+        paths: list[str] = []
+        for i in idxs:
+            row = self._rows[i]
+            p = str(row.get("_path", "") or "")
+            if p and Path(p).is_file():
+                paths.append(p)
+        if not paths:
+            self._lbl_status.setText(tr("scan.upload_github_none"))
+            return
+        # Kör uppladdningen i en bakgrundstråd.
+        def _work() -> None:
+            try:
+                report = ghpdf.upload_pdfs(
+                    paths, repo, token=token, subdir=subdir,
+                    cleanup_local=cleanup,
+                )
+                self._lbl_status.setText(tr(
+                    "scan.upload_github_done",
+                    ok=report["ok"], total=report["total"],
+                    cleaned=report["cleaned"],
+                ))
+                log.info(
+                    "SCAN_IMPORT: GitHub-uppladdning — %d/%d uppladdat, "
+                    "%d rensade lokalt",
+                    report["ok"], report["total"], report["cleaned"],
+                )
+            except Exception as exc:
+                log.warning("GitHub-uppladdning misslyckades: %s", exc)
+                self._lbl_status.setText(tr(
+                    "scan.upload_github_failed", ok=0, total=len(paths),
+                    failed=len(paths),
+                ))
+        import threading
+        threading.Thread(
+            target=_work, name="github-pdf-upload", daemon=True
+        ).start()
 
     def resizeEvent(self, event) -> None:  # noqa: N802
         super().resizeEvent(event)
