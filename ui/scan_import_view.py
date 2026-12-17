@@ -59,17 +59,18 @@ except Exception:  # pragma: no cover - skrivarstöd saknas
 
 try:
     from ui.design import (
-        FlowLayout, ICON_HEADER_PX, app_icon_pixmap, effective_dpr,
-        fit_dialog_to_screen, header_font,
+        FlowLayout, ICON_HEADER_PX, SPACING, app_icon_pixmap,
+        effective_dpr, fit_dialog_to_screen, header_font,
     )
 except Exception:  # pragma: no cover - fristående körning
     try:
         from design import (  # type: ignore[no-redef]
-            FlowLayout, ICON_HEADER_PX, app_icon_pixmap, effective_dpr,
-            fit_dialog_to_screen, header_font,
+            FlowLayout, ICON_HEADER_PX, SPACING, app_icon_pixmap,
+            effective_dpr, fit_dialog_to_screen, header_font,
         )
     except Exception:
         ICON_HEADER_PX = 28  # type: ignore[no-redef]
+        SPACING = 10  # type: ignore[no-redef]
         FlowLayout = QHBoxLayout  # type: ignore[misc, assignment]
         fit_dialog_to_screen = None  # type: ignore[assignment]
 
@@ -202,6 +203,18 @@ def _parse_amount(text: str) -> float:
         return abs(float(t))
     except ValueError:
         return 0.0
+
+
+def _norm_number(text: str) -> str:
+    """Normalisera ett fakturanummer för tolerant sökning.
+
+    Tar bort mellanslag, bindestreck och andra separatorer så att
+    '123 456-78' och '12345678' jämförs som samma nummer vid
+    scanna-efter-fakturanummret. Används även för OCR-text.
+    """
+    t = str(text or "")
+    drop = set(" \t\r\n\u00a0-_/\\.:,;*#()[]")
+    return "".join(ch for ch in t if ch not in drop).lower()
 
 
 def _scan_module():
@@ -2295,6 +2308,51 @@ class ScanImportView(QWidget):
         br = QVBoxLayout(box_res)
         br.setSpacing(8)
 
+        # ── Verktygsrad i ovankant: markera, godkänna, scanna, skippa ──
+        # Användarkrav: knappar i ovankant för att snabbt kunna kryssa,
+        # godkänna, scanna efter fakturanummer och markra rader som ska
+        # skippas — utan att scrolla ned till knappraden under tabellen.
+        top_tools = QHBoxLayout()
+        top_tools.setSpacing(SPACING)
+        btn_mark = QPushButton(tr("scan.mark_selected_btn"))
+        self._btn_mark_selected = btn_mark
+        bind_icon(btn_mark, "check", size=14)
+        btn_mark.setToolTip(tr("scan.mark_selected_tip"))
+        btn_mark.clicked.connect(self._mark_selected_rows)
+        top_tools.addWidget(btn_mark)
+        btn_approve = QPushButton(tr("scan.approve_selected_btn"))
+        self._btn_approve = btn_approve
+        btn_approve.setProperty("success", True)
+        bind_icon(btn_approve, "check", size=14, role="on_accent")
+        btn_approve.setMinimumHeight(38)
+        btn_approve.setToolTip(tr("scan.approve_selected_tip"))
+        btn_approve.clicked.connect(self._approve_selected_rows)
+        top_tools.addWidget(btn_approve)
+        btn_skip = QPushButton(tr("scan.skip_selected_btn"))
+        self._btn_skip_selected = btn_skip
+        bind_icon(btn_skip, "scissors", size=14)
+        btn_skip.setToolTip(tr("scan.skip_selected_tip"))
+        btn_skip.clicked.connect(self._skip_selected_rows)
+        top_tools.addWidget(btn_skip)
+        top_tools.addStretch(1)
+        # Scanna/sök efter fakturanummer: appen scannar igenom fakturorna
+        # i tabellen och markerar de som matcher numret.
+        top_tools.addWidget(QLabel(tr("scan.invoice_number_label")))
+        self._invoice_search = QLineEdit()
+        self._invoice_search.setPlaceholderText(tr("scan.invoice_search_ph"))
+        self._invoice_search.setMinimumWidth(160)
+        self._invoice_search.setClearButtonEnabled(True)
+        self._invoice_search.returnPressed.connect(
+            self._scan_by_invoice_number
+        )
+        top_tools.addWidget(self._invoice_search)
+        btn_scan_nr = QPushButton(tr("scan.scan_invoice_number_btn"))
+        self._btn_scan_invoice_number = btn_scan_nr
+        bind_icon(btn_scan_nr, "search", size=14)
+        btn_scan_nr.clicked.connect(self._scan_by_invoice_number)
+        top_tools.addWidget(btn_scan_nr)
+        br.addLayout(top_tools)
+
         preview_top = QHBoxLayout()
         preview_top.setSpacing(6)
         preview_top.addStretch(1)
@@ -2616,6 +2674,7 @@ class ScanImportView(QWidget):
             if not row.get("match_uncertain")
             and not row.get("_scan_error")
             and not row.get("missing")
+            and not row.get("_skip")
             and self._supplier_exists(row.get("supplier", ""))
         ]
         tbl.clearSelection()
@@ -2645,6 +2704,161 @@ class ScanImportView(QWidget):
             self._lbl_status.setText(tr(
                 "scan.mark_safe_none", m=uncertain_left,
             ))
+
+    def _mark_selected_rows(self) -> None:
+        """Kryssa de UTVALDA raderna i kryskolumnen (ovankant-knapp).
+
+        Användarkrav: knapp i ovankant för att snabbt kryssa de fakturor
+        användaren har valt — de kryssmarkerade blir de som «Skapa
+        fakturor»/«Godkänna» registrerar. Rader markerade för att skippas
+        (`_skip`) exkluderas och kryssas MEDVETET inte.
+        """
+        idxs = self._selected_rows()
+        if not idxs:
+            self._lbl_status.setText(tr("scan.mark_select_one"))
+            return
+        tbl = self._tbl
+        tbl.blockSignals(True)
+        try:
+            for i in idxs:
+                row = self._rows[i]
+                if row.get("_skip"):
+                    continue
+                row["_marked"] = True
+                item = tbl.item(i, MARK_COL)
+                if item is not None:
+                    item.setCheckState(Qt.CheckState.Checked)
+        finally:
+            tbl.blockSignals(False)
+        self._update_marked_status()
+        self._update_preview_panel(reset_page=True)
+        n = sum(
+            1 for i in idxs if not self._rows[i].get("_skip")
+        )
+        self._lbl_status.setText(tr(
+            "scan.mark_selected_status", n=n,
+        ))
+        log.info(
+            "SCAN_IMPORT: kryssa utvalda — %d rad(er) markerade",
+            n,
+        )
+
+    def _approve_selected_rows(self) -> None:
+        """Godkänna de UTVALDA raderna som fakturor (ovankant-knapp).
+
+        Användarkrav: knapp i ovankant för att direkt godkänna/registrera
+        de fakturor användaren har valt — samma guards som «Skapa
+        fakturor», men utan att behöva kryssa först. Rader markerade för
+        att skippas (`_skip`) exkluderas.
+        """
+        idxs = [
+            i for i in self._selected_rows()
+            if not self._rows[i].get("_skip")
+        ]
+        if not idxs:
+            QMessageBox.information(
+                self, tr("scan.dialog_title"),
+                tr("scan.no_rows_selected"),
+            )
+            return
+        prev_in_create = bool(getattr(self, "_in_create_invoices", False))
+        self._in_create_invoices = True
+        try:
+            self._create_invoices_inner(idxs)
+        finally:
+            self._in_create_invoices = prev_in_create
+
+    def _skip_selected_rows(self) -> None:
+        """Markera de UTVALDA raderna som ska SKIPPAS (ovankant-knapp).
+
+        Användarkrav: knapp i ovankant för att markra sådana fakturor som
+        ska hoppa över — de registreras inte vid «Godkänna»/«Skapa» och
+        kryssas MEDVETET inte. Markering visible i statuskolumnen.
+        """
+        idxs = self._selected_rows()
+        if not idxs:
+            self._lbl_status.setText(tr("scan.skip_select_one"))
+            return
+        tbl = self._tbl
+        tbl.blockSignals(True)
+        try:
+            for i in idxs:
+                row = self._rows[i]
+                row["_skip"] = True
+                # En skippad rad registreras aldrig — avkryssa den så
+                # «Skapa/Godkänna» inte registrerar den av misstag.
+                row["_marked"] = False
+                item = tbl.item(i, MARK_COL)
+                if item is not None:
+                    item.setCheckState(Qt.CheckState.Unchecked)
+        finally:
+            tbl.blockSignals(False)
+        self._update_marked_status()
+        self._refresh_table()
+        n = len(idxs)
+        self._lbl_status.setText(tr(
+            "scan.skip_selected_status", n=n,
+        ))
+        log.info(
+            "SCAN_IMPORT: skippa utvalda — %d rad(er) markerade för att "
+            "hoppa över",
+            n,
+        )
+
+    def _scan_by_invoice_number(self) -> None:
+        """Scanna igenom fakturorna i tabellen efter fakturanummret.
+
+        Användarkrav: appen ska scanna igenom fakturorna och markera de
+        som matcher det fakturanummer användaren angav. Söker i
+        fakturanumret (primärt) och i OCR-texten (sekundär) så numret
+        hittas även om det stod i ett omvänt läge på originalet.
+        """
+        raw = (
+            self._invoice_search.text().strip()
+            if hasattr(self, "_invoice_search")
+            else ""
+        )
+        if not raw:
+            self._lbl_status.setText(tr("scan.invoice_search_empty"))
+            return
+        needle = _norm_number(raw)
+        tbl = self._tbl
+        matched: list[int] = []
+        for i, row in enumerate(self._rows):
+            if row.get("_skip"):
+                continue
+            hay = _norm_number(str(row.get("invoice_number", "") or ""))
+            if not hay:
+                hay = _norm_number(str(row.get("ocr", "") or ""))
+            if needle and needle in hay:
+                matched.append(i)
+        if not matched:
+            self._lbl_status.setText(tr(
+                "scan.invoice_search_no_match", kw=raw,
+            ))
+            return
+        tbl.blockSignals(True)
+        try:
+            for i in matched:
+                self._rows[i]["_marked"] = True
+                item = tbl.item(i, MARK_COL)
+                if item is not None:
+                    item.setCheckState(Qt.CheckState.Checked)
+        finally:
+            tbl.blockSignals(False)
+        tbl.clearSelection()
+        for i in matched:
+            tbl.selectRow(i)
+        self._update_marked_status()
+        self._update_preview_panel(reset_page=True)
+        self._lbl_status.setText(tr(
+            "scan.invoice_search_status", n=len(matched), kw=raw,
+        ))
+        log.info(
+            "SCAN_IMPORT: scanna efter fakturanummer %r — %d rad(er) "
+            "matchade och markerade",
+            raw, len(matched),
+        )
 
     def resizeEvent(self, event) -> None:  # noqa: N802
         super().resizeEvent(event)
@@ -9462,6 +9676,8 @@ class ScanImportView(QWidget):
     def _display_status(row: dict) -> str:
         """Statuscell på aktuellt språk (internt värde är svenska)."""
         raw = str(row.get("status", "") or "")
+        if row.get("_skip"):
+            return tr("scan.skipped_status")
         if raw == "redo" and row.get("template"):
             text = tr("scan.template_used")
         elif raw == "redo":
@@ -9573,9 +9789,12 @@ class ScanImportView(QWidget):
 
         Användarkrav: markera fakturor med kryssmarkering för att
         ställa om en bunt till faktura — de kryssmarkerade raderna är
-        de som «Skapa fakturor» registrar (i ordningen äldsta först)."""
+        de som «Skapa fakturor» registrar (i ordningen äldsta först).
+        Rader markerade för att SKIPPAS (`_skip`) exkluderas: de
+        registreras aldrig, även om krysset blir till av misstag."""
         return [
-            i for i, row in enumerate(self._rows) if row.get("_marked")
+            i for i, row in enumerate(self._rows)
+            if row.get("_marked") and not row.get("_skip")
         ]
 
     def _update_marked_status(self) -> None:
@@ -10255,6 +10474,12 @@ class ScanImportView(QWidget):
             self._in_create_invoices = prev_in_create
 
     def _create_invoices_inner(self, idxs: list[int]) -> None:
+
+        # Rader markerade för att SKIPPAS registreras aldrig — ta bort
+        # dem direkt så ingen väg (Godkänna/Skapa) kan registrera dem.
+        idxs = [i for i in idxs if not self._rows[i].get("_skip")]
+        if not idxs:
+            return
 
         error_rows = {
             i for i in idxs if self._rows[i].get("_scan_error")

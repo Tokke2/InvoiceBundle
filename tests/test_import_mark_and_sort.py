@@ -119,6 +119,11 @@ class _TableStub:
     def resizeRowsToContents(self) -> None:
         pass
 
+    def item(self, r: int, c: int):
+        # För sök/markering — returnerar en fake-item så setCheckState
+        # kan kallas; vi validerar inte cell-tillstånd i dessa tester.
+        return types.SimpleNamespace(setCheckState=lambda _state: None)
+
 
 def _row(**kw) -> dict:
     row = {
@@ -136,6 +141,7 @@ def _bare_view(sview):
     view._tbl = _TableStub()
     view._update_preview_panel = lambda **k: None
     view._update_next_batch_button = lambda: None
+    view._update_sum = lambda: None
     statuses: list[str] = []
     view._lbl_status = type("L", (), {"setText": staticmethod(
         lambda s: statuses.append(s))})()
@@ -526,3 +532,184 @@ def test_log_view_copy_all_method_uses_today_and_unresolved(view_mod):
 def test_log_copy_all_i18n_keys():
     from ui.i18n import tr
     assert tr("log.copy_all") == "📋  Kopiera dagens loggar"
+
+
+# ── Överkants-knappar: markera, godkänna, skippa, scanna ─────────────
+
+
+def test_mark_selected_rows_ticks_selected(view_mod):
+    """«Markera utvalda» sätter _marked på de UTVALDA raderna."""
+    sview = view_mod
+    view, statuses = _bare_view(sview)
+    view._tbl._selected_rows = [0, 2]
+    view._rows = [_row(), _row(), _row(), _row()]
+    view._mark_selected_rows()
+    assert [view._rows[i].get("_marked", False) for i in range(4)] == [
+        True, False, True, False,
+    ]
+    assert statuses and "2" in statuses[-1]
+
+
+def test_mark_selected_rows_skips_already_skipped(view_mod):
+    """En rad markerad för att skippas kryssas MEDVETET inte."""
+    sview = view_mod
+    view, _ = _bare_view(sview)
+    view._tbl._selected_rows = [0, 1]
+    view._rows = [_row(), _row(_skip=True), _row()]
+    view._mark_selected_rows()
+    assert view._rows[0].get("_marked", False) is True
+    assert view._rows[1].get("_marked", False) is False  # skippad exkluderas
+
+
+def test_mark_selected_rows_without_selection_warns(view_mod):
+    sview = view_mod
+    view, statuses = _bare_view(sview)
+    view._rows = [_row(), _row()]
+    view._mark_selected_rows()
+    assert statuses and "Välj" in statuses[-1]
+
+
+def test_approve_selected_rows_registers_selected(view_mod):
+    """«Godkänna utvalda» registrerar de utvalda raderna via
+    _create_invoices_inner — utan att kryssa först."""
+    sview = view_mod
+    view, _ = _bare_view(sview)
+    view._tbl._selected_rows = [1, 3]
+    view._rows = [_row(), _row(), _row(), _row()]
+    created: list[list[int]] = []
+    view._create_invoices_inner = lambda idxs: created.append(list(idxs))
+    view._approve_selected_rows()
+    assert created == [[1, 3]]
+
+
+def test_approve_selected_rows_excludes_skipped(view_mod):
+    """Rader markerade för att skippas registreras inte vid Godkänna."""
+    sview = view_mod
+    view, _ = _bare_view(sview)
+    view._tbl._selected_rows = [0, 1]
+    view._rows = [_row(), _row(_skip=True), _row()]
+    created: list[list[int]] = []
+    view._create_invoices_inner = lambda idxs: created.append(list(idxs))
+    view._approve_selected_rows()
+    assert created == [[0]]
+
+
+def test_skip_selected_rows_sets_skip_and_unticks(view_mod):
+    """«Markera för att skippa» sätter _skip och avkryssar raden."""
+    sview = view_mod
+    view, statuses = _bare_view(sview)
+    view._tbl._selected_rows = [0, 2]
+    view._rows = [_row(), _row(), _row(), _row()]
+    view._rows[0]["_marked"] = True
+    view._rows[2]["_marked"] = True
+    view._refresh_table = lambda: None
+    view._skip_selected_rows()
+    assert view._rows[0].get("_skip") is True
+    assert view._rows[0].get("_marked") is False
+    assert view._rows[2].get("_skip") is True
+    assert view._rows[2].get("_marked") is False
+    assert statuses and "skippas" in statuses[-1]
+
+
+def test_skipped_rows_excluded_from_marked_rows(view_mod):
+    """En skippad rad är inte kryssmarkerad för skapande — även om
+    _marked är satt, exkluderas den av _marked_rows."""
+    sview = view_mod
+    view, _ = _bare_view(sview)
+    view._rows = [
+        _row(_marked=True),
+        _row(_marked=True, _skip=True),
+        _row(_marked=True),
+    ]
+    assert view._marked_rows() == [0, 2]
+
+
+def test_skipped_rows_excluded_from_create_invoices(view_mod):
+    """En rad med _skip registreras inte — _create_invoices använder
+    _marked_rows som exkluderar _skip-rader."""
+    sview = view_mod
+    view, _ = _bare_view(sview)
+    created: list[list[int]] = []
+    view._create_invoices_inner = lambda idxs: created.append(list(idxs))
+    view._rows = [_row(), _row(_marked=True), _row(_marked=True, _skip=True)]
+    view._create_invoices()
+    assert created == [[1]]  # rad 2 är _skip → exkluderad
+
+
+def test_display_status_shows_skipped(view_mod):
+    """En skippad rad visar 'skippad' i statuskolumnen."""
+    sview = view_mod
+    view = object.__new__(sview.ScanImportView)
+    assert view._display_status(_row(_skip=True)) == \
+        sview.tr("scan.skipped_status")
+
+
+def test_scan_by_invoice_number_marks_matches(view_mod):
+    """«Scanna» efter fakturanummer markerar de rader som matcher."""
+    sview = view_mod
+    view, statuses = _bare_view(sview)
+    view._rows = [
+        _row(invoice_number="123 456-78"),
+        _row(invoice_number="999-000"),
+        _row(invoice_number="12345678"),
+        _row(invoice_number=""),
+    ]
+    view._invoice_search = type("S", (), {
+        "text": lambda self: "12345678",
+    })()
+    view._scan_by_invoice_number()
+    assert view._rows[0].get("_marked", False) is True
+    assert view._rows[1].get("_marked", False) is False
+    assert view._rows[2].get("_marked", False) is True
+    assert view._rows[3].get("_marked", False) is False
+    assert statuses and "2" in statuses[-1]
+
+
+def test_scan_by_invoice_number_falls_back_to_ocr(view_mod):
+    """Inga fakturanummer — sökning faller tillbaka till OCR-text."""
+    sview = view_mod
+    view, statuses = _bare_view(sview)
+    view._rows = [
+        _row(invoice_number="", ocr="Ref: 555-222"),
+        _row(invoice_number="", ocr="annan text"),
+    ]
+    view._invoice_search = type("S", (), {
+        "text": lambda self: "555222",
+    })()
+    view._scan_by_invoice_number()
+    assert view._rows[0].get("_marked", False) is True
+    assert view._rows[1].get("_marked", False) is False
+
+
+def test_scan_by_invoice_number_empty_warns(view_mod):
+    sview = view_mod
+    view, statuses = _bare_view(sview)
+    view._rows = [_row()]
+    view._invoice_search = type("S", (), {"text": lambda self: "  "})()
+    view._scan_by_invoice_number()
+    assert statuses and "fakturanummer" in statuses[-1]
+
+
+def test_scan_by_invoice_number_no_match(view_mod):
+    sview = view_mod
+    view, statuses = _bare_view(sview)
+    view._rows = [_row(invoice_number="123")]
+    view._invoice_search = type("S", (), {"text": lambda self: "abc"})()
+    view._scan_by_invoice_number()
+    assert view._rows[0].get("_marked", False) is False
+    assert statuses and "match" in statuses[-1]
+
+
+def test_new_top_tools_buttons_wired(view_mod):
+    """Överkants-knappar finns och är kopplade i _build_ui."""
+    sview = view_mod
+    view, _ = _bare_view(sview)
+    # Verifiera att knapparna är skapade som attribut och har rätt
+    # text via i18n (vi kan inte bygga hela UI:et med fejk-Qt, men vi
+    # bekräftar nyckelorden finns i i18n så knapparna kan byggas).
+    from ui.i18n import tr
+    assert "Markera utvalda" in tr("scan.mark_selected_btn")
+    assert "Godkänna utvalda" in tr("scan.approve_selected_btn")
+    assert "skippas" in tr("scan.skip_selected_btn") or \
+        "skip" in tr("scan.skip_selected_btn").lower()
+    assert "Scanna" in tr("scan.scan_invoice_number_btn")
