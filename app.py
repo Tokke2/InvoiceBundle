@@ -563,6 +563,16 @@ def confine_export_file(path: str | Path) -> Path:
     return resolved
 
 
+#: Mappar som CACHE-RENSNINGEN (cleanup_pycache/clean_caches_smart)
+#: aldrig traverserar in i. Dessa innehåller användardata med många
+#: filer (fakturor, exporter, backuper, loggar) men inga
+#: __pycache__/pyc-filer som behöver rensas — att hoppa över dem
+#: snabbar upp starten avsevärt. Användardata rörs ALDRIG.
+CACHE_CLEAN_SKIP_DIRS: frozenset[str] = frozenset({
+    "data", "exports", "bak", "logs", "js",
+})
+
+
 def cleanup_pycache(root: Path | None = None, days: int = 3) -> int:
     """
     Rensar __pycache__-mappar och *.pyc-filer äldre än *days* dagar
@@ -570,7 +580,9 @@ def cleanup_pycache(root: Path | None = None, days: int = 3) -> int:
 
     Fail-safe: kastar aldrig undantag, hoppar över låsta filer.
     Färskt __pycache__ (t.ex. skrivet vid denna start) rörs inte.
-    Returnerar antal borttagna objekt.
+    Träder INTE in i användarmapparna (data/, exports/, bak/, logs/,
+    js/) — de innehåller inga cachefiler och att hoppa över dem
+    snabbar upp starten. Returnerar antal borttagna objekt.
     """
     root = root or BASE_DIR
     if days <= 0:
@@ -579,17 +591,23 @@ def cleanup_pycache(root: Path | None = None, days: int = 3) -> int:
     removed = 0
     try:
         for dirpath, dirnames, filenames in os.walk(root):
-            for d in list(dirnames):
-                if d != "__pycache__":
+            # Rensar __pycache__-mappar på den lästa nivån, och klipp
+            # både __pycache__ och användarmapparna från att
+            # traverseras djupare.
+            keep: list[str] = []
+            for d in dirnames:
+                if d == "__pycache__":
+                    p = Path(dirpath) / d
+                    try:
+                        if p.stat().st_mtime < cutoff:
+                            shutil.rmtree(p, ignore_errors=True)
+                            removed += 1
+                    except OSError:
+                        pass
                     continue
-                dirnames.remove(d)   # traversera inte ner i den
-                p = Path(dirpath) / d
-                try:
-                    if p.stat().st_mtime < cutoff:
-                        shutil.rmtree(p, ignore_errors=True)
-                        removed += 1
-                except OSError:
-                    pass
+                if d not in CACHE_CLEAN_SKIP_DIRS:
+                    keep.append(d)
+            dirnames[:] = keep
             for f in filenames:
                 if f.endswith(".pyc"):
                     p = Path(dirpath) / f
@@ -630,27 +648,29 @@ def clean_caches_smart(
     cutoff = datetime.datetime.now().timestamp() - float(days) * 86400
     try:
         for dirpath, dirnames, filenames in os.walk(root):
-            for d in list(dirnames):
-                if d != "__pycache__":
-                    continue
-                dirnames.remove(d)   # traversera inte ner i den
-                p = Path(dirpath) / d
-                try:
-                    if p.stat().st_mtime >= cutoff:
-                        continue      # färsk cache (idag) — rör ej
-                except OSError:
-                    continue
-                try:
-                    size = sum(
-                        f.stat().st_size for f in p.rglob("*")
-                        if f.is_file()
-                    )
-                except OSError:
-                    size = 0
-                shutil.rmtree(p, ignore_errors=True)
-                if not p.exists():
-                    stats["pycache_mappar"] += 1
-                    stats["frigjorda_bytes"] += size
+            keep: list[str] = []
+            for d in dirnames:
+                if d == "__pycache__":
+                    p = Path(dirpath) / d
+                    try:
+                        if p.stat().st_mtime >= cutoff:
+                            continue      # färsk cache — rör ej
+                    except OSError:
+                        continue
+                    try:
+                        size = sum(
+                            f.stat().st_size for f in p.rglob("*")
+                            if f.is_file()
+                        )
+                    except OSError:
+                        size = 0
+                    shutil.rmtree(p, ignore_errors=True)
+                    if not p.exists():
+                        stats["pycache_mappar"] += 1
+                        stats["frigjorda_bytes"] += size
+                elif d not in CACHE_CLEAN_SKIP_DIRS:
+                    keep.append(d)
+            dirnames[:] = keep
 
             for f in filenames:
                 lower = f.lower()

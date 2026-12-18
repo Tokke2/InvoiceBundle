@@ -133,3 +133,48 @@ def test_clean_now_modes(tmp_path, monkeypatch):
 
     # okänt läge: tom dict, inget kraschar
     assert appmod.FakturaApp.clean_caches_now(fake, "??") == {}
+
+
+def test_clean_skips_user_data_dirs(tmp_path):
+    """CACHE-RENSNINGEN traverserar INTE användarmapparna (data/,
+    exports/, bak/, logs/, js/) — de innehåller användardata med
+    många filer men inga cachefiler som behöver rensas, så att hoppa
+    över dem snabbar upp starten."""
+    # Bygg en gammal __pycache__ INNE I en användarmapp.
+    user_pyc = tmp_path / "data" / "__pycache__"
+    user_pyc.mkdir(parents=True)
+    (user_pyc / "m.pyc").write_bytes(b"u" * 50)
+    _age(user_pyc / "m.pyc", 3)
+    _age(user_pyc, 3)
+    # Och en gammal __pycache__ utanför användarmapparna (bör rensas).
+    real_pyc = tmp_path / "ui" / "__pycache__"
+    real_pyc.mkdir(parents=True)
+    (real_pyc / "x.pyc").write_bytes(b"r" * 50)
+    _age(real_pyc / "x.pyc", 3)
+    _age(real_pyc, 3)
+
+    stats = appmod.clean_caches_smart(tmp_path, days=1)
+    # Den som ligger i data/ rörs inte.
+    assert user_pyc.exists()
+    # Den som ligger utanför (ui/) rensas.
+    assert not real_pyc.exists()
+    assert stats["pycache_mappar"] == 1
+
+
+def test_cleanup_pycache_skips_user_data_dirs(tmp_path):
+    """cleanup_pycache klipper också användarmapparna."""
+    user_pyc = tmp_path / "exports" / "__pycache__"
+    user_pyc.mkdir(parents=True)
+    (user_pyc / "m.pyc").write_bytes(b"u" * 20)
+    _age(user_pyc / "m.pyc", 4)
+    _age(user_pyc, 4)
+    real_pyc = tmp_path / "plugins" / "__pycache__"
+    real_pyc.mkdir(parents=True)
+    (real_pyc / "x.pyc").write_bytes(b"r" * 20)
+    _age(real_pyc / "x.pyc", 4)
+    _age(real_pyc, 4)
+
+    removed = appmod.cleanup_pycache(tmp_path, days=3)
+    assert user_pyc.exists()          # användare-data rörs inte
+    assert not real_pyc.exists()      # ordinarie cache rensad
+    assert removed >= 1

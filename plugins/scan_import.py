@@ -46,6 +46,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, Callable
 import difflib
+import functools
 
 log = logging.getLogger("ScanImport")
 _FITZ_LOCK = threading.RLock()
@@ -780,10 +781,20 @@ def _fold_text(value: Any) -> str:
     """Viker text för namnmatchning: gemener, accenter bort
     (å/ä/ö → a/a/o), skiljetecken → mellanslag. "Saint-Gobain
     Autover" och "saint gobain autover" blir samma nyckel —
-    OCR- och layoutvarianter ska inte avgöra matchningen."""
-    raw = unicodedata.normalize("NFKD", str(value or "").lower())
+    OCR- och layoutvarianter ska inte avgöra matchningen.
+
+    Cacheat: denna funktion kallas extremt ofta (per supplier ×
+    per faktura vid matchning, typo-tolerans och namnjämförelse), så
+    en lru_cache ger en tydlig speedup utan att ändra beteende.
+    """
+    return _fold_text_cached(str(value or ""))
+
+
+@functools.lru_cache(maxsize=8192)
+def _fold_text_cached(raw: str) -> str:
+    norm = unicodedata.normalize("NFKD", raw.lower())
     folded = "".join(
-        ch for ch in raw if not unicodedata.combining(ch)
+        ch for ch in norm if not unicodedata.combining(ch)
     )
     folded = folded.replace("&", " och ")
     folded = re.sub(r"[^a-z0-9]+", " ", folded)
