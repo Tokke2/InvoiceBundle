@@ -152,12 +152,6 @@ def test_save_company_settings(main_mod):
     assert s.get("currency") == "EUR"
 
 
-def test_save_numeric_setting_single(main_mod):
-    mw = _bare_main(main_mod)
-    mw._save_numeric_setting("notify_due_days", 9)
-    assert mw._settings.get("notify_due_days") == 9
-
-
 def test_general_i18n_keys():
     from ui.i18n import tr
     for k in (

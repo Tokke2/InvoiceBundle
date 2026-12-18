@@ -5051,11 +5051,6 @@ class MainWindow(QMainWindow):
         self._spin_notify.setValue(
             int(self._settings.get("notify_due_days", 3))
         )
-        self._spin_notify.valueChanged.connect(
-            lambda v: self._save_numeric_setting(
-                "notify_due_days", v
-            )
-        )
         adv_grid.addWidget(QLabel(tr("settings.notify_due_days")))
         adv_grid.addWidget(self._spin_notify)
         self._combo_rounding = QComboBox()
@@ -5064,11 +5059,6 @@ class MainWindow(QMainWindow):
         self._combo_rounding.setCurrentIndex(
             max(0, self._combo_rounding.findData(
                 str(self._settings.get("pdf_rounding", "exact"))))
-        )
-        self._combo_rounding.currentIndexChanged.connect(
-            lambda i: self._save_numeric_setting(
-                "pdf_rounding", self._combo_rounding.itemData(i) or "exact"
-            )
         )
         adv_grid.addWidget(QLabel(tr("settings.pdf_rounding")))
         adv_grid.addWidget(self._combo_rounding)
@@ -5113,10 +5103,15 @@ class MainWindow(QMainWindow):
             self._spin_backup_keep, self._spin_archive_exp,
             self._spin_archive_bak, self._spin_cache_keep,
         ):
-            _w.valueChanged.connect(self._save_numeric_settings)
-            _w.currentIndexChanged.connect(
-                self._save_numeric_settings
-            )
+            # QSpinBox har valueChanged; QComboBox har
+            # currentIndexChanged — koppla rätt signal per typ så
+            # panel-bygget inte kraschar.
+            if isinstance(_w, QComboBox):
+                _w.currentIndexChanged.connect(
+                    self._save_numeric_settings
+                )
+            else:
+                _w.valueChanged.connect(self._save_numeric_settings)
 
         # Företag
         comp_grid = QGridLayout()
@@ -5345,14 +5340,6 @@ class MainWindow(QMainWindow):
             repo or "(auto)", subdir or "invoices", cleanup,
         )
 
-    def _save_numeric_setting(self, key: str, value: Any) -> None:
-        """Sparar en enkelt numeric-inställning direkt (omedelbart)."""
-        try:
-            self._settings.set(key, value)
-            log.debug("SETTINGS: %s = %r", key, value)
-        except Exception as exc:
-            log.warning("settings %s: %s", key, exc)
-
     def _save_numeric_settings(self) -> None:
         """Sparar alla numeric-inställningarna i Allmänna inställningar."""
         try:
@@ -5379,10 +5366,7 @@ class MainWindow(QMainWindow):
             self._settings.set(
                 "pycache_keep_days", int(self._spin_cache_keep.value())
             )
-            self.set_status(
-                tr("settings.backup_saved"), 4000
-            ) if hasattr(self, "set_status") else None
-            log.info("SETTINGS: numeric-inställningar sparade")
+            log.debug("SETTINGS: numeric-inställningar sparade")
         except Exception as exc:
             log.warning("numeric settings save: %s", exc)
 
