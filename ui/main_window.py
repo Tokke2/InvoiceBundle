@@ -44,7 +44,7 @@ from PySide6.QtWidgets import (
     QMessageBox, QScrollArea, QFrame, QPushButton, QDialog, QTextEdit, QGroupBox,
     QTableWidget, QTableWidgetItem, QKeySequenceEdit, QComboBox,
     QHeaderView, QAbstractItemView, QSizePolicy, QLineEdit,
-    QCheckBox, QGridLayout,
+    QCheckBox, QGridLayout, QSpinBox,
 )
 from PySide6.QtGui import (
     QActionGroup,
@@ -4962,6 +4962,202 @@ class MainWindow(QMainWindow):
         v_gh.addWidget(btn_gh_save)
         root.addWidget(box_gh)
 
+        # ── Allmänna inställningar (beskod 84) ───────────────────────
+        # Många inställningar som tidigare enbart fanns i meny/tray
+        # syns nu här i Inställningar-fliken så användaren kan se och
+        # ändra alla val på ett ställe.
+        box_gen = QGroupBox(tr("settings.general"))
+        v_gen = QVBoxLayout(box_gen)
+        v_gen.setSpacing(8)
+        gen_grid = QGridLayout()
+        gen_grid.setSpacing(8)
+
+        # Tema
+        self._theme_combo = QComboBox()
+        for _th in VALID_THEMES:
+            self._theme_combo.addItem(_th.capitalize(), _th)
+        self._theme_combo.setCurrentIndex(
+            max(0, self._theme_combo.findData(
+                str(self._settings.get("theme", "dark"))))
+        )
+        self._theme_combo.currentIndexChanged.connect(
+            lambda i: self._apply_theme(
+                self._theme_combo.itemData(i) or "dark"
+            )
+        )
+        gen_grid.addWidget(QLabel(tr("settings.theme")), 0, 0)
+        gen_grid.addWidget(self._theme_combo, 0, 1)
+
+        # Autostart + metod
+        self._chk_autostart = QCheckBox(tr("settings.autostart"))
+        self._chk_autostart.setChecked(self._read_autostart_status())
+        self._chk_autostart.toggled.connect(self._toggle_autostart)
+        gen_grid.addWidget(self._chk_autostart, 1, 0, 1, 2)
+        self._autostart_method_combo = QComboBox()
+        for _m in ("auto", "direct", "launcher"):
+            self._autostart_method_combo.addItem(
+                tr(f"autostart.method_{_m}"), _m
+            )
+        self._autostart_method_combo.setCurrentIndex(
+            max(0, self._autostart_method_combo.findData(
+                str(self._settings.get("autostart_method", "auto"))))
+        )
+        self._autostart_method_combo.currentIndexChanged.connect(
+            lambda i: self._set_autostart_method(
+                self._autostart_method_combo.itemData(i) or "auto"
+            )
+        )
+        gen_grid.addWidget(
+            QLabel(tr("settings.autostart_method")), 2, 0
+        )
+        gen_grid.addWidget(self._autostart_method_combo, 2, 1)
+
+        # Uppdatering / batch / logg / cache
+        self._chk_update_auto = QCheckBox(tr("settings.update_auto"))
+        self._chk_update_auto.setChecked(
+            bool(self._settings.get("update_auto_check", True))
+        )
+        self._chk_update_auto.toggled.connect(self._toggle_update_auto)
+        gen_grid.addWidget(self._chk_update_auto, 3, 0, 1, 2)
+
+        self._chk_auto_batch = QCheckBox(tr("settings.auto_batch"))
+        self._chk_auto_batch.setChecked(
+            bool(self._settings.get("auto_batch", False))
+        )
+        self._chk_auto_batch.toggled.connect(self._toggle_auto_batch)
+        gen_grid.addWidget(self._chk_auto_batch, 4, 0, 1, 2)
+
+        self._chk_trace = QCheckBox(tr("settings.trace_log"))
+        self._chk_trace.setChecked(
+            bool(self._settings.get("log_trace", True))
+        )
+        self._chk_trace.toggled.connect(self._toggle_trace_logging)
+        gen_grid.addWidget(self._chk_trace, 5, 0, 1, 2)
+
+        self._chk_clean_cache = QCheckBox(tr("settings.clean_cache_exit"))
+        self._chk_clean_cache.setChecked(
+            bool(self._settings.get("clean_cache_on_exit", True))
+        )
+        self._chk_clean_cache.toggled.connect(self._toggle_clean_cache)
+        gen_grid.addWidget(self._chk_clean_cache, 6, 0, 1, 2)
+
+        v_gen.addLayout(gen_grid)
+
+        # Avancerade numeric-inställningar + företag i en rad
+        adv_grid = QHBoxLayout()
+        adv_grid.setSpacing(12)
+        self._spin_notify = QSpinBox()
+        self._spin_notify.setRange(0, 90)
+        self._spin_notify.setValue(
+            int(self._settings.get("notify_due_days", 3))
+        )
+        self._spin_notify.valueChanged.connect(
+            lambda v: self._save_numeric_setting(
+                "notify_due_days", v
+            )
+        )
+        adv_grid.addWidget(QLabel(tr("settings.notify_due_days")))
+        adv_grid.addWidget(self._spin_notify)
+        self._combo_rounding = QComboBox()
+        for _r in ("exact", "hel", "50", "100"):
+            self._combo_rounding.addItem(_r, _r)
+        self._combo_rounding.setCurrentIndex(
+            max(0, self._combo_rounding.findData(
+                str(self._settings.get("pdf_rounding", "exact"))))
+        )
+        self._combo_rounding.currentIndexChanged.connect(
+            lambda i: self._save_numeric_setting(
+                "pdf_rounding", self._combo_rounding.itemData(i) or "exact"
+            )
+        )
+        adv_grid.addWidget(QLabel(tr("settings.pdf_rounding")))
+        adv_grid.addWidget(self._combo_rounding)
+        self._spin_backup_keep = QSpinBox()
+        self._spin_backup_keep.setRange(0, 200)
+        self._spin_backup_keep.setValue(
+            int(self._settings.get("backup_keep", 10))
+        )
+        adv_grid.addWidget(QLabel(tr("settings.backup_keep")))
+        adv_grid.addWidget(self._spin_backup_keep)
+        self._spin_archive_exp = QSpinBox()
+        self._spin_archive_exp.setRange(0, 365)
+        self._spin_archive_exp.setValue(
+            int(self._settings.get("archive_exports_days", 10))
+        )
+        adv_grid.addWidget(
+            QLabel(tr("settings.archive_exports_days"))
+        )
+        adv_grid.addWidget(self._spin_archive_exp)
+        self._spin_archive_bak = QSpinBox()
+        self._spin_archive_bak.setRange(0, 365)
+        self._spin_archive_bak.setValue(
+            int(self._settings.get("archive_backups_days", 3))
+        )
+        adv_grid.addWidget(
+            QLabel(tr("settings.archive_backups_days"))
+        )
+        adv_grid.addWidget(self._spin_archive_bak)
+        self._spin_cache_keep = QSpinBox()
+        self._spin_cache_keep.setRange(0, 90)
+        self._spin_cache_keep.setValue(
+            int(self._settings.get("pycache_keep_days", 3))
+        )
+        adv_grid.addWidget(QLabel(tr("settings.cache_keep_days")))
+        adv_grid.addWidget(self._spin_cache_keep)
+        v_gen.addLayout(adv_grid)
+
+        # Samla numeric-inställningarna och spara vid ändring av
+        # backup-relaterade spinboxes.
+        for _w in (
+            self._spin_notify, self._combo_rounding,
+            self._spin_backup_keep, self._spin_archive_exp,
+            self._spin_archive_bak, self._spin_cache_keep,
+        ):
+            _w.valueChanged.connect(self._save_numeric_settings)
+            _w.currentIndexChanged.connect(
+                self._save_numeric_settings
+            )
+
+        # Företag
+        comp_grid = QGridLayout()
+        comp_grid.setSpacing(8)
+        self._edit_company = QLineEdit()
+        self._edit_company.setFont(make_tabular_font(12))
+        self._edit_company.setMinimumHeight(36)
+        self._edit_org = QLineEdit()
+        self._edit_org.setFont(make_tabular_font(12))
+        self._edit_org.setMinimumHeight(36)
+        self._combo_currency = QComboBox()
+        for _c in ("SEK", "USD", "EUR", "NOK", "DKK"):
+            self._combo_currency.addItem(_c, _c)
+        try:
+            self._edit_company.setText(
+                str(self._settings.get("company_name", "") or "")
+            )
+            self._edit_org.setText(
+                str(self._settings.get("org_number", "") or "")
+            )
+            cur = str(self._settings.get("currency", "SEK") or "SEK")
+            self._combo_currency.setCurrentIndex(
+                max(0, self._combo_currency.findData(cur))
+            )
+        except Exception:
+            pass
+        comp_grid.addWidget(QLabel(tr("settings.company_name")), 0, 0)
+        comp_grid.addWidget(self._edit_company, 0, 1)
+        comp_grid.addWidget(QLabel(tr("settings.org_number")), 1, 0)
+        comp_grid.addWidget(self._edit_org, 1, 1)
+        comp_grid.addWidget(QLabel(tr("settings.currency")), 2, 0)
+        comp_grid.addWidget(self._combo_currency, 2, 1)
+        v_gen.addLayout(comp_grid)
+        btn_gen_save = QPushButton(tr("settings.rates_save"))
+        btn_gen_save.setMinimumHeight(36)
+        bind_icon(btn_gen_save, "check", size=14, theme=cur_theme)
+        btn_gen_save.clicked.connect(self._save_company_settings)
+        v_gen.addWidget(btn_gen_save)
+
+        root.addWidget(box_gen)
+
         # ── Kortkommandon ─────────────────────────────────────────────
         box_keys = QGroupBox(tr("settings.shortcuts"))
         v_keys = QVBoxLayout(box_keys)
@@ -5148,6 +5344,70 @@ class MainWindow(QMainWindow):
             "subdir=%s, cleanup=%s)",
             repo or "(auto)", subdir or "invoices", cleanup,
         )
+
+    def _save_numeric_setting(self, key: str, value: Any) -> None:
+        """Sparar en enkelt numeric-inställning direkt (omedelbart)."""
+        try:
+            self._settings.set(key, value)
+            log.debug("SETTINGS: %s = %r", key, value)
+        except Exception as exc:
+            log.warning("settings %s: %s", key, exc)
+
+    def _save_numeric_settings(self) -> None:
+        """Sparar alla numeric-inställningarna i Allmänna inställningar."""
+        try:
+            self._settings.set(
+                "notify_due_days", int(self._spin_notify.value())
+            )
+            self._settings.set(
+                "pdf_rounding",
+                str(self._combo_rounding.itemData(
+                    self._combo_rounding.currentIndex()
+                ) or "exact"),
+            )
+            self._settings.set(
+                "backup_keep", int(self._spin_backup_keep.value())
+            )
+            self._settings.set(
+                "archive_exports_days",
+                int(self._spin_archive_exp.value()),
+            )
+            self._settings.set(
+                "archive_backups_days",
+                int(self._spin_archive_bak.value()),
+            )
+            self._settings.set(
+                "pycache_keep_days", int(self._spin_cache_keep.value())
+            )
+            self.set_status(
+                tr("settings.backup_saved"), 4000
+            ) if hasattr(self, "set_status") else None
+            log.info("SETTINGS: numeric-inställningar sparade")
+        except Exception as exc:
+            log.warning("numeric settings save: %s", exc)
+
+    def _save_company_settings(self) -> None:
+        """Sparar företagsuppgifter (namn, org.nr, valuta)."""
+        try:
+            name = str(self._edit_company.text() or "").strip()
+            org = str(self._edit_org.text() or "").strip()
+            currency = str(
+                self._combo_currency.itemData(
+                    self._combo_currency.currentIndex()
+                ) or "SEK"
+            )
+            self._settings.set("company_name", name)
+            self._settings.set("org_number", org)
+            self._settings.set("currency", currency)
+            self.set_status(
+                tr("settings.company_saved"), 4000
+            ) if hasattr(self, "set_status") else None
+            log.info(
+                "SETTINGS: företag sparat (namn=%s, org=%s, valuta=%s)",
+                name or "—", org or "—", currency,
+            )
+        except Exception as exc:
+            log.warning("company settings save: %s", exc)
 
     def _font_size_changed(self, index: int) -> None:
         """Sparar och applicerar textstorleken direkt i alla öppna vyer."""
