@@ -10,7 +10,7 @@ kopiera sökvägar och storlekar — då ser allt likadant ut överallt.
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Optional
+from typing import Any, Optional
 
 from PySide6.QtCore import QPoint, QRect, QRectF, QSize, Qt
 from PySide6.QtGui import (

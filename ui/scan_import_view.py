@@ -2831,7 +2831,6 @@ class ScanImportView(QWidget):
                 if not supplier:
                     # Använd match_learning för att hitta leverantören
                     # från filens text (om appen redan gissar).
-                    _p = str(row.get("_path", "") or "")
                     _text = str(row.get("_text", "") or "")
                     _cands = si.learned_supplier_candidates(
                         _text, learning
@@ -4922,7 +4921,6 @@ class ScanImportView(QWidget):
         si = _scan_module()
         templates = self._get_templates()
         learning = self._get_match_learning()
-        suppliers = self._suppliers()
         path = str(row.get("_path", "") or "").strip()
         best = None
         best_score = -1

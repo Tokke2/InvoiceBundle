@@ -98,13 +98,13 @@ except Exception:  # pragma: no cover
 try:
     from ui.invoices_helpers import (
         COLUMNS, DATE_COLUMN_KEYS, date_column_width,
-        fmt_amount, is_dark_theme, make_font,
+        fmt_amount, fit_table_columns, is_dark_theme, make_font,
     )
     from ui.typography import make_tabular_font, set_item_font
 except ImportError:  # pragma: no cover
     from invoices_helpers import (  # type: ignore[no-redef]
         COLUMNS, DATE_COLUMN_KEYS, date_column_width,
-        fmt_amount, is_dark_theme, make_font,
+        fmt_amount, fit_table_columns, is_dark_theme, make_font,
     )
     from typography import (  # type: ignore[no-redef]
         make_tabular_font, set_item_font,

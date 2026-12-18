@@ -3248,12 +3248,24 @@ class MainWindow(QMainWindow):
     def showEvent(self, event) -> None:  # noqa: N802
         event.accept()
         super().showEvent(event)
+        # Offra en uppdatering 600ms efter att fönstret syns.
         pending = getattr(self, "_pending_update", None)
         if pending is not None:
             self._pending_update = None
             QTimer.singleShot(
                 600, lambda: self._offer_update(pending)
             )
+        # Skena-signaler, beat-timer och tema-timer startas när fönstret
+        # syns (logiken var tidigare förskjuten av en dubbel-definition).
+        self._connect_screen_signals()
+        try:
+            bt = getattr(self, "_beat_timer", None)
+            if bt is not None and not bt.isActive():
+                bt.start()
+            self._sync_theme_timer()
+            self._update_responsive_toolbar()
+        except Exception:
+            pass
 
     def _check_updates(self) -> None:
         """Öppnar dialogen 'Sök ny version' (uppdatering i appen)."""
@@ -3666,17 +3678,6 @@ class MainWindow(QMainWindow):
         except Exception:
             pass
 
-    def showEvent(self, event) -> None:  # noqa: N802
-        super().showEvent(event)
-        self._connect_screen_signals()
-        try:
-            bt = getattr(self, "_beat_timer", None)
-            if bt is not None and not bt.isActive():
-                bt.start()
-            self._sync_theme_timer()
-            self._update_responsive_toolbar()
-        except Exception:
-            pass
 
     def hideEvent(self, event) -> None:  # noqa: N802
         super().hideEvent(event)
@@ -4464,15 +4465,22 @@ class MainWindow(QMainWindow):
             )
 
     def _open_export_folder(self) -> None:
-        """Öppnar exports/ i appmappen. Aldrig en mapp utanför."""
-        export_path = PROJECT_DIR / "exports"
+        """Öppnar export-mappen (inställd plats) i filhanteraren.
+
+        Använder den effektiva export-mappen (_effective_export_dir)
+        och skapar den om den saknas, så öppning inte misslyckas.
+        """
         try:
-            from ui.invoices_helpers import get_export_base
-            export_path = get_export_base()
-        except Exception:
-            export_path.mkdir(parents=True, exist_ok=True)
-        _open_path(export_path)
-        self.set_status(tr("main.opening", path=export_path), 3000)
+            from ui.invoices_helpers import open_folder
+            export_path = Path(self._effective_export_dir())
+            try:
+                export_path.mkdir(parents=True, exist_ok=True)
+            except Exception:
+                pass
+            open_folder(export_path)
+            self.set_status(tr("main.opening", path=export_path), 3000)
+        except Exception as exc:
+            log.warning("export folder open: %s", exc)
 
     def _open_app_folder(self) -> None:
         """Öppnar programmets rotmapp i filhanteraren."""
@@ -4687,13 +4695,6 @@ class MainWindow(QMainWindow):
         except Exception as exc:
             log.warning("export folder pick: %s", exc)
 
-    def _open_export_folder(self) -> None:
-        try:
-            from ui.invoices_helpers import open_folder
-
-            open_folder(self._effective_export_dir())
-        except Exception as exc:
-            log.warning("export folder open: %s", exc)
 
     def _build_settings_panel(self) -> None:
         """

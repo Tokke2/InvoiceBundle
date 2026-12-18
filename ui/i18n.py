@@ -1481,7 +1481,7 @@ _STRINGS: dict[str, dict[str, str]] = {
     "invoices.export_all_title": {"sv": "Exportera alla fakturor", "en": "Export all invoices"},
     "invoices.export_all_body": {"sv": "Exportera ALLA {n} obetalda aktiva fakturor\ntill en betallista (PDF)?\n\nAtt betala: {amount}\n{files_hint}\n\nDu anger betalningsdatum i nästa steg.", "en": "Export ALL {n} unpaid active invoices\nto a payment list (PDF)?\n\nTo pay: {amount}\n{files_hint}\n\nYou will choose the payment date in the next step."},
     "invoices.export_files_one": {"sv": "Skapar 1 PDF-fil (max {max_per} fakturor per fil)", "en": "Creates 1 PDF file (max {max_per} invoices per file)"},
-    "invoices.export_files_multi": {"sv": "Delas upp i {parts} PDF-filer (max {max_per} fakturor per fil)", "en": "Split into {parts} PDF files (max {max_per} invoices per file)"},
+    "invoices.export_files_split": {"sv": "Delas upp i {parts} PDF-filer (max {max_per} fakturor per fil)", "en": "Split into {parts} PDF files (max {max_per} invoices per file)"},
     "invoices.export_none_selected": {"sv": "Inga fakturor är ikryssade för export. Kryssa i kryssrutorna i första kolumnen (eller klicka 'Markera visade').", "en": "No invoices are checked for export. Tick the checkboxes in the first column (or click 'Select shown')."},
     "invoices.export_cancelled": {"sv": "Export avbruten.", "en": "Export cancelled."},
     "invoices.export_no_exporter": {"sv": "PDF-exportmodulen är inte laddad.\nKontrollera att plugins/pdf_export.py finns.", "en": "The PDF export module is not loaded.\nCheck that plugins/pdf_export.py exists."},

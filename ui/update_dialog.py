@@ -177,7 +177,6 @@ def schedule_restart(root: Path, delay_seconds: float = 2.5) -> bool:
     # pythonw.exe i stället för python.exe på Windows — konsol-
     # tolken skulle annars öppna ett konsolfönster vid omstarten.
     exe = Path(sys.executable)
-    pythonw_ok = True
     if sys.platform.startswith("win") and exe.name.lower() == "python.exe":
         _pyw = exe.with_name("pythonw.exe")
         if _pyw.is_file():
@@ -186,7 +185,6 @@ def schedule_restart(root: Path, delay_seconds: float = 2.5) -> bool:
             # Ingen pythonw: en python.exe-hjälpare öppnar en konsol
             # som sitter kvar. WScript + VBS-hjälpare är konsollös
             # — 100%-säkrat även utan pythonw.exe.
-            pythonw_ok = False
             wscript = Path(
                 os.environ.get("SystemRoot", r"C:\Windows")
             ) / "System32" / "wscript.exe"

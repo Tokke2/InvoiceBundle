@@ -1653,15 +1653,6 @@ def invoice_date_check(date: str, due: str) -> dict[str, Any]:
 OCR_AS_INVOICE_NUMBER_KEY = "ocr_same_as_invoice_number"
 
 
-def _supplier_aliases(supplier: dict) -> list[str]:
-    raw = supplier.get("aliases")
-    if isinstance(raw, str):
-        return [part.strip() for part in re.split(r"[;\n]", raw)]
-    if isinstance(raw, (list, tuple, set)):
-        return [str(part).strip() for part in raw]
-    return []
-
-
 def supplier_ocr_as_invoice_number(
     suppliers: list[dict] | None, name: Any
 ) -> bool:

@@ -1318,6 +1318,7 @@ class WatchManager(QObject):
             if _norm_path_key(str(info.get("path", ""))) == old_key:
                 info["path"] = new_path
                 info["file"] = target.name
+                info["key"] = new_key
         for parked in self._config.get("parked", []):
             if _norm_path_key(str(parked.get("path", ""))) == old_key:
                 parked["path"] = new_path
